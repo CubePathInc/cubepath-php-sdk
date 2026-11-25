@@ -72,7 +72,7 @@ class CDNService
      * (seconds, 5-300, default 10) and health_check_threshold (1-10, default 3).
      *
      * The returned origin also carries the read only health_status (healthy, unhealthy or unknown,
-     * unknown also when health_check_enabled is false, meaning not checked), health_detail (why it
+     * unknown also, meaning not checked, when no origin of the zone has health_check_enabled), health_detail (why it
      * is down, or null) and health_changed_at (ISO 8601 UTC, or null).
      */
     public function createOrigin(string $zoneUUID, array $params): array

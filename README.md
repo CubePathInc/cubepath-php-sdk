@@ -435,8 +435,8 @@ $origin = $client->cdn()->createOrigin($zone['uuid'], [
 // Fields left out of an update stay unchanged
 $client->cdn()->updateOrigin($zone['uuid'], $origin['uuid'], ['health_check_interval' => 30]);
 
-// Origins also report health_status (healthy, unhealthy or unknown; unknown means not checked,
-// for example when health_check_enabled is false), health_detail (why it is down, or null) and
+// Origins also report health_status (healthy, unhealthy or unknown; unknown means no data yet, or not checked
+// when no origin of the zone has health_check_enabled), health_detail (why it is down, or null) and
 // health_changed_at (ISO 8601 UTC, or null)
 
 // Create a WAF rule
