@@ -164,6 +164,25 @@ class ResourceActionsTest extends TestCase
         $this->assertLast('POST', '/cdn/zones/z1/token-auth/sign-url', ['path' => '/v.mp4', 'expires_in' => 60, 'client_ip' => '198.51.100.1']);
     }
 
+    public function testCDNOriginHttpHealthCheckFieldsPassThrough(): void
+    {
+        $client = $this->createClient(2);
+        $health = [
+            'health_check_enabled' => true,
+            'health_check_type' => 'http',
+            'health_check_path' => '/healthz',
+            'health_check_method' => 'HEAD',
+            'health_check_expected_status' => '200 204',
+            'health_check_interval' => 15,
+            'health_check_threshold' => 2,
+        ];
+
+        $client->cdn()->createOrigin('z1', array_merge(['name' => 'web', 'address' => 'origin.example.com'], $health));
+        $this->assertLast('POST', '/cdn/zones/z1/origins', array_merge(['name' => 'web', 'address' => 'origin.example.com'], $health));
+        $client->cdn()->updateOrigin('z1', 'o1', ['health_check_interval' => 30]);
+        $this->assertLast('PATCH', '/cdn/zones/z1/origins/o1', ['health_check_interval' => 30]);
+    }
+
     public function testCDNMetricsFilters(): void
     {
         $client = $this->createClient(2);

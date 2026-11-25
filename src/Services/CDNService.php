@@ -63,6 +63,17 @@ class CDNService
     /**
      * Create an origin. To serve a CubePath Object Storage bucket, pass object_storage_bucket_uuid
      * with only name, weight, priority and is_backup (see createBucketOrigin()).
+     *
+     * Health check fields (all optional, the server defaults apply when they are left out):
+     * health_check_enabled (bool), health_check_type ("tcp" default or "http"; "http" needs
+     * health_check_enabled true), health_check_path (only used with "http", default "/"),
+     * health_check_method ("GET" default or "HEAD"), health_check_expected_status (default "2xx 3xx",
+     * 1 to 8 statuses like "200" or classes like "2xx" separated by spaces), health_check_interval
+     * (seconds, 5-300, default 10) and health_check_threshold (1-10, default 3).
+     *
+     * The returned origin also carries the read only health_status (healthy, unhealthy or unknown,
+     * unknown also when health_check_enabled is false, meaning not checked), health_detail (why it
+     * is down, or null) and health_changed_at (ISO 8601 UTC, or null).
      */
     public function createOrigin(string $zoneUUID, array $params): array
     {
@@ -92,6 +103,10 @@ class CDNService
         ]));
     }
 
+    /**
+     * Update an origin. Fields left out stay unchanged, including the health check fields
+     * described in createOrigin().
+     */
     public function updateOrigin(string $zoneUUID, string $originUUID, array $params): array
     {
         return $this->client->patch("/cdn/zones/{$zoneUUID}/origins/{$originUUID}", $params);

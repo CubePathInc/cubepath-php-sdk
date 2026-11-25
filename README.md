@@ -419,6 +419,26 @@ $client->cdn()->createOrigin($zone['uuid'], [
     'enabled' => true,
 ]);
 
+// Origin with an HTTP health check (the default type is "tcp"; "http" needs health_check_enabled)
+$origin = $client->cdn()->createOrigin($zone['uuid'], [
+    'name' => 'web',
+    'address' => 'origin.example.com',
+    'health_check_enabled' => true,
+    'health_check_type' => 'http',        // "tcp" (default) or "http"
+    'health_check_path' => '/healthz',    // only used with "http", default "/"
+    'health_check_method' => 'HEAD',      // "GET" (default) or "HEAD"
+    'health_check_expected_status' => '200 204', // default "2xx 3xx"; 1-8 statuses or classes like "2xx"
+    'health_check_interval' => 15,        // seconds, 5-300, default 10
+    'health_check_threshold' => 2,        // 1-10, default 3
+]);
+
+// Fields left out of an update stay unchanged
+$client->cdn()->updateOrigin($zone['uuid'], $origin['uuid'], ['health_check_interval' => 30]);
+
+// Origins also report health_status (healthy, unhealthy or unknown; unknown means not checked,
+// for example when health_check_enabled is false), health_detail (why it is down, or null) and
+// health_changed_at (ISO 8601 UTC, or null)
+
 // Create a WAF rule
 $client->cdn()->createWAFRule($zone['uuid'], [
     'name' => 'block-scanners',
