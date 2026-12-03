@@ -183,6 +183,33 @@ class ResourceActionsTest extends TestCase
         $this->assertLast('PATCH', '/cdn/zones/z1/origins/o1', ['health_check_interval' => 30]);
     }
 
+    public function testCDNCacheLimitsSecurityAnalyticsAndTopJa4(): void
+    {
+        $client = $this->createClient(6);
+        $cdn = $client->cdn();
+
+        $cdn->getCacheLimits('z1');
+        $this->assertLast('GET', '/cdn/zones/z1/cache-limits');
+        $cdn->securityAnalytics('z1', 'ja4', ['minutes' => 60, 'action' => 'monitored', 'limit' => 10]);
+        $this->assertLast('GET', '/cdn/zones/z1/security-analytics', null, 'by=ja4&minutes=60&action=monitored&limit=10');
+        $cdn->securityAnalytics('z1', 'reason');
+        $this->assertLast('GET', '/cdn/zones/z1/security-analytics', null, 'by=reason');
+        $cdn->securityTimeline('z1', ['minutes' => 60, 'bucket' => 300]);
+        $this->assertLast('GET', '/cdn/zones/z1/security-analytics/timeline', null, 'minutes=60&bucket=300');
+        $cdn->topJa4('z1', ['minutes' => 30, 'limit' => 5]);
+        $this->assertLast('GET', '/cdn/zones/z1/metrics/top-ja4', null, 'minutes=30&limit=5');
+        $cdn->updateZone('z1', ['bot_protection' => ['mode' => 'challenge'], 'security' => ['level' => 'medium']]);
+        $this->assertLast('PATCH', '/cdn/zones/z1', ['bot_protection' => ['mode' => 'challenge'], 'security' => ['level' => 'medium']]);
+    }
+
+    public function testCDNValueListsMatchTheApi(): void
+    {
+        $this->assertSame(['block', 'challenge', 'allow'], \Cubepath\Services\CDNService::FIREWALL_ACTIONS);
+        $this->assertContains('bot_protection', \Cubepath\Services\CDNService::BYPASS_SKIPS);
+        $this->assertContains('reputation', \Cubepath\Services\CDNService::BYPASS_SKIPS);
+        $this->assertContains('ja4', \Cubepath\Services\CDNService::SECURITY_ANALYTICS_BY);
+    }
+
     public function testCDNMetricsFilters(): void
     {
         $client = $this->createClient(2);

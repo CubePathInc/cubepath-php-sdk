@@ -452,7 +452,7 @@ $client->cdn()->createWAFRule($zone['uuid'], [
 ]);
 
 // Get metrics: summary, requests, bandwidth, cache, status-codes, top-urls, top-countries,
-// top-asn, top-user-agents, blocked, pops or file-extensions (raw JSON)
+// top-asn, top-user-agents, blocked, pops, file-extensions or top-ja4 (raw JSON)
 $metrics = $client->cdn()->getMetrics($zone['uuid'], 'bandwidth', [
     'minutes' => 60,
     'country' => 'ES', // optional filters: country, asn, status_range, status, cache_status,
@@ -467,6 +467,34 @@ $purges = $client->cdn()->listPurges($zone['uuid']);
 $signed = $client->cdn()->signURL($zone['uuid'], '/videos/intro.mp4', 3600);
 echo $signed['signed_url'];
 $client->cdn()->rotateTokenSecret($zone['uuid']);
+
+// Cache limits are set by the CubePath team and are read only for you (null means no limit).
+// The zone detail carries them in $zone['cache_limits']; getCacheLimits() adds how much you use.
+$limits = $client->cdn()->getCacheLimits($zone['uuid']);
+echo $limits['max_object_bytes'], $limits['cache_rules']['used'], $limits['purge']['used_last_hour'];
+
+// Bot protection (off, log, challenge, block) and security level (off, low, medium, high).
+// $zone['bot_protection']['available'] and $zone['security']['available'] say whether the platform lets you use them.
+$client->cdn()->updateZone($zone['uuid'], [
+    'bot_protection' => ['mode' => 'challenge', 'ai_crawlers' => 'block'],
+    'security' => ['level' => 'medium'],
+]);
+
+// Firewall rules take an action: block (default), challenge or allow (not for firewall_ua)
+$client->cdn()->createWAFRule($zone['uuid'], [
+    'name' => 'challenge-hosting',
+    'rule_type' => 'firewall_asn',
+    'priority' => 10,
+    'action_config' => ['action' => 'challenge', 'block_asns' => [14061]],
+    'enabled' => true,
+]);
+// A bypass rule can skip "bot_protection" and "reputation". Rate limits count "by" ip, ip_path, net, asn,
+// country, ja4, header, cookie or query, and match_conditions accept ['ja4' => ['t13d1516h2_8daaf6152771_02713d6af862']].
+
+// Security events ranked by reason, rule, ip, asn, country, path, user_agent, pop or ja4
+$top = $client->cdn()->securityAnalytics($zone['uuid'], 'reason', ['minutes' => 1440, 'action' => 'monitored']);
+$timeline = $client->cdn()->securityTimeline($zone['uuid'], ['minutes' => 60]);
+$ja4 = $client->cdn()->topJa4($zone['uuid'], ['minutes' => 60, 'limit' => 10]);
 ```
 
 ### Kubernetes

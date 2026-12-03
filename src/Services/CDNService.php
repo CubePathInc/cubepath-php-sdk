@@ -6,6 +6,24 @@ use Cubepath\CubepathClient;
 
 class CDNService
 {
+    /** Actions of a firewall rule (action_config.action of firewall_ip, firewall_country, firewall_asn; firewall_ua takes block and challenge). A rule without action blocks. */
+    public const FIREWALL_ACTIONS = ['block', 'challenge', 'allow'];
+
+    /** Protections a bypass rule can skip, added to action_config.skip. */
+    public const BYPASS_SKIPS = ['bot_protection', 'reputation'];
+
+    /** Values of the "by" parameter of securityAnalytics(). ip, user_agent and ja4 need the cdn_visitors:view permission. */
+    public const SECURITY_ANALYTICS_BY = ['reason', 'rule', 'ip', 'asn', 'country', 'path', 'user_agent', 'pop', 'ja4'];
+
+    /** Values of the "action" filter of the security analytics. */
+    public const SECURITY_ANALYTICS_ACTIONS = ['blocked', 'challenged', 'rate_limited', 'monitored'];
+
+    /** Values of action_config.by of a rate_limit rule (header, cookie and query need by_name). */
+    public const RATE_LIMIT_BY = ['ip', 'ip_path', 'net', 'asn', 'country', 'ja4', 'header', 'cookie', 'query'];
+
+    /** Values of action_config.action of a rate_limit rule. */
+    public const RATE_LIMIT_ACTIONS = ['block', 'challenge'];
+
     private CubepathClient $client;
 
     public function __construct(CubepathClient $client)
@@ -20,6 +38,13 @@ class CDNService
         return $this->client->get('/cdn/zones');
     }
 
+    /**
+     * Get a zone. Besides the usual fields the detail carries:
+     * - cache_limits: the cache limits (see getCacheLimits()); read only, set by the CubePath team.
+     * - bot_protection: {mode, ai_crawlers, available, log_available}; mode is off, log, challenge or block.
+     * - security: {level, level_effective, available, lists}; level is off, low, medium or high and
+     *   level_effective is "under_attack" while the Under Attack mode is on.
+     */
     public function getZone(string $zoneUUID): array
     {
         return $this->client->get("/cdn/zones/{$zoneUUID}");
@@ -30,6 +55,12 @@ class CDNService
         return $this->client->post('/cdn/zones', $params);
     }
 
+    /**
+     * Update a zone. Besides the usual fields it takes bot_protection ({mode?, ai_crawlers?}, mode
+     * off, log, challenge or block, ai_crawlers allow or block) and security ({level?}, off, low,
+     * medium or high; under_attack is not a level, use the Under Attack settings). Only the keys
+     * you send change.
+     */
     public function updateZone(string $zoneUUID, array $params): array
     {
         return $this->client->patch("/cdn/zones/{$zoneUUID}", $params);
@@ -178,7 +209,7 @@ class CDNService
      *
      * @param string     $zoneUUID
      * @param string     $metricType One of summary, requests, bandwidth, cache, status-codes, top-urls,
-     *                               top-countries, top-asn, top-user-agents, blocked, pops, file-extensions
+     *                               top-countries, top-asn, top-user-agents, blocked, pops, file-extensions, top-ja4
      * @param array|null $params {
      *     @type int    $minutes          Window in minutes (default 60)
      *     @type int    $interval_seconds Bucket size of time series (requests, bandwidth, cache)
@@ -213,6 +244,86 @@ class CDNService
         }
 
         return $this->client->getRaw($path);
+    }
+
+    /**
+     * Most frequent JA4 TLS fingerprints of the zone (needs the cdn_visitors:view permission).
+     *
+     * @param string     $zoneUUID
+     * @param array|null $params Same keys as getMetrics()
+     * @return array {zone_uuid, domain, period_minutes, data: [{ja4, requests, user_agent_sample}]}
+     */
+    public function topJa4(string $zoneUUID, ?array $params = null): array
+    {
+        return json_decode($this->getMetrics($zoneUUID, 'top-ja4', $params), true) ?? [];
+    }
+
+    // --- Cache limits ---
+
+    /**
+     * Limits of the cache of the zone and how much of them is used. They are set by the CubePath
+     * team and are read only for you; null is no limit.
+     *
+     * @return array {max_object_bytes, min_rule_ttl_seconds, cache_rules: {max, used},
+     *               cache_key: {level, max_query_params, max_vary_headers},
+     *               stale: {max_grace_seconds, max_stale_if_error_seconds},
+     *               purge: {per_hour, heavy_per_hour, used_last_hour, heavy_used_last_hour},
+     *               quota_bytes, quota_bytes_used, analytics_days}
+     */
+    public function getCacheLimits(string $zoneUUID): array
+    {
+        return $this->client->get("/cdn/zones/{$zoneUUID}/cache-limits");
+    }
+
+    // --- Security analytics ---
+
+    /**
+     * Security events of the zone ranked by one dimension.
+     *
+     * @param string     $zoneUUID
+     * @param string     $by     One of SECURITY_ANALYTICS_BY
+     * @param array|null $params {
+     *     @type int    $minutes   1 to 43200 (default 60)
+     *     @type string $action    One of SECURITY_ANALYTICS_ACTIONS
+     *     @type string $reason    Only this block reason
+     *     @type string $rule_uuid Only the events of this rule
+     *     @type int    $limit     1 to 100 (default 20)
+     * }
+     * @return array {zone_uuid, domain, period_minutes, by, retention_days, visitor_data_visible,
+     *               data: [{key, label, events, blocked, challenged, monitored, rate_limited}]}
+     */
+    public function securityAnalytics(string $zoneUUID, string $by, ?array $params = null): array
+    {
+        $query = ['by' => $by];
+        foreach (['minutes', 'action', 'reason', 'rule_uuid', 'limit'] as $key) {
+            if ($params !== null && !empty($params[$key])) {
+                $query[$key] = $params[$key];
+            }
+        }
+        return $this->client->get("/cdn/zones/{$zoneUUID}/security-analytics", $query);
+    }
+
+    /**
+     * Security events of the zone over time.
+     *
+     * @param array|null $params {
+     *     @type int    $minutes   1 to 43200 (default 60)
+     *     @type int    $bucket    Width of each point in seconds, 60 to 86400 (default 300)
+     *     @type string $action    One of SECURITY_ANALYTICS_ACTIONS
+     *     @type string $reason    Only this block reason
+     *     @type string $rule_uuid Only the events of this rule
+     * }
+     * @return array List of {ts, blocked, challenged, monitored, rate_limited}
+     */
+    public function securityTimeline(string $zoneUUID, ?array $params = null): array
+    {
+        $query = [];
+        foreach (['minutes', 'bucket', 'action', 'reason', 'rule_uuid'] as $key) {
+            if ($params !== null && !empty($params[$key])) {
+                $query[$key] = $params[$key];
+            }
+        }
+        return $this->client->get("/cdn/zones/{$zoneUUID}/security-analytics/timeline", $query);
     }
 
     /**
