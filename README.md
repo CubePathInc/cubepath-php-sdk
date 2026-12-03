@@ -3,11 +3,13 @@
 Official PHP SDK for the [CubePath](https://cubepath.com) Cloud API.
 
 [![CI](https://github.com/CubePathInc/cubepath-php-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/CubePathInc/cubepath-php-sdk/actions/workflows/ci.yml)
-[![Packagist](https://img.shields.io/packagist/v/cubepath/cubepath-php-sdk)](https://packagist.org/packages/cubepath/cubepath-php-sdk)
 
 ## Installation
 
+Install the SDK from this repository:
+
 ```bash
+composer config repositories.cubepath vcs https://github.com/CubePathInc/cubepath-php-sdk
 composer require cubepath/cubepath-php-sdk
 ```
 
