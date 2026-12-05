@@ -67,4 +67,30 @@ class KubernetesKubeconfigRegenerateTest extends TestCase
             $this->assertTrue($e->isRateLimited());
         }
     }
+
+    public function testNeverRetriedWithDefaultMaxRetries(): void
+    {
+        foreach ([429, 503] as $status) {
+            $history = [];
+            $stack = HandlerStack::create(new MockHandler([
+                new Response($status, [], '{"detail":"x"}'),
+                new Response(202, [], '{"detail":"ok","mode":"regenerate","base_generation":1}'),
+            ]));
+            $stack->push(Middleware::history($history));
+            $client = new CubepathClient('test-token-123', [
+                'http_client' => new HttpClient(['handler' => $stack]),
+                'rate_limit_per_sec' => 1000,
+                'retry_wait_min' => 0.001,
+                'retry_wait_max' => 0.001,
+            ]);
+
+            try {
+                $client->kubernetes()->regenerateKubeconfig('k1');
+                $this->fail('expected APIError');
+            } catch (APIError $e) {
+                $this->assertSame($status, $e->getStatusCode());
+            }
+            $this->assertCount(1, $history);
+        }
+    }
 }

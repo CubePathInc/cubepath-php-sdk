@@ -126,6 +126,18 @@ class CubepathClient
         return $this->request('POST', $this->baseUrl . $path, $options);
     }
 
+    /**
+     * POST sent exactly once: never retried automatically, whatever max_retries is.
+     */
+    public function postOnce(string $path, ?array $body = null): array
+    {
+        $options = ['no_retry' => true];
+        if ($body !== null) {
+            $options['json'] = $body;
+        }
+        return $this->request('POST', $this->baseUrl . $path, $options);
+    }
+
     public function put(string $path, ?array $body = null): array
     {
         $options = [];
@@ -213,10 +225,12 @@ class CubepathClient
 
     private function request(string $method, string $url, array $options = []): array
     {
+        $maxRetries = !empty($options['no_retry']) ? 0 : $this->maxRetries;
+        unset($options['no_retry']);
         $options = $this->addHeaders($options);
         $lastException = null;
 
-        for ($attempt = 0; $attempt <= $this->maxRetries; $attempt++) {
+        for ($attempt = 0; $attempt <= $maxRetries; $attempt++) {
             if ($attempt > 0) {
                 $wait = $this->calculateBackoff($attempt);
                 usleep((int)($wait * 1_000_000));
@@ -239,7 +253,7 @@ class CubepathClient
 
                 $error = APIError::fromResponse($statusCode, $body);
 
-                if ($this->shouldRetry($statusCode) && $attempt < $this->maxRetries) {
+                if ($this->shouldRetry($statusCode) && $attempt < $maxRetries) {
                     $lastException = $error;
                     continue;
                 }
@@ -247,7 +261,7 @@ class CubepathClient
                 throw $error;
             } catch (ConnectException $e) {
                 $lastException = new APIError(0, $e->getMessage(), 'Connection error: ' . $e->getMessage());
-                if ($attempt < $this->maxRetries) {
+                if ($attempt < $maxRetries) {
                     continue;
                 }
                 throw $lastException;

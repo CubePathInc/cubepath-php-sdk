@@ -528,6 +528,7 @@ do {
 $ok = ($credential['generation'] ?? 0) > $started['base_generation'];
 // Errors: 400 cluster not active/degraded, 409 another task running or a failed
 // regeneration still retrying, 429 10-minute cooldown (APIError).
+// This call is never retried automatically (whatever max_retries is): it is sent exactly once.
 
 // List versions and plans
 $versions = $client->kubernetes()->listVersions();

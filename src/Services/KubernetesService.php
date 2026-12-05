@@ -95,12 +95,15 @@ class KubernetesService
      * 'regenerating' is false: 'generation' > 'base_generation' means done, equal
      * means it failed.
      *
+     * Sent exactly once: never retried automatically (a 429 here is a 10-minute
+     * cooldown, not a transient limit).
+     *
      * @param string $clusterUUID
      * @return array{detail: string, mode: string, base_generation: int}
      */
     public function regenerateKubeconfig(string $clusterUUID): array
     {
-        return $this->client->post("/kubernetes/{$clusterUUID}/kubeconfig/regenerate");
+        return $this->client->postOnce("/kubernetes/{$clusterUUID}/kubeconfig/regenerate");
     }
 
     public function move(string $clusterUUID, int $projectId): array
