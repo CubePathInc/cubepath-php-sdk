@@ -268,10 +268,12 @@ class VPSService
     }
 
     /**
-     * Open a console session.
+     * Open a console session (valid 5 minutes). Use the console from the CubePath
+     * panel (my.cubepath.com).
      *
      * @param int $vpsId
-     * @return array Contains websocket_url, session_id, vnc_info
+     * @return array Contains websocket_url and session_id (a legacy vnc_info key, if
+     *               present, is no longer used)
      */
     public function vncUrl(int $vpsId): array
     {

@@ -120,7 +120,7 @@ $client->vps()->removeSSHKey($vpsId, 13);
 $client->vps()->attachNetwork($vpsId, $networkId);
 $client->vps()->detachNetwork($vpsId);
 
-// Console
+// Console session; use the console from the CubePath panel (my.cubepath.com)
 $console = $client->vps()->vncUrl($vpsId);
 
 // Destroy
