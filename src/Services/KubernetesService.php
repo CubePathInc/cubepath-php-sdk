@@ -86,6 +86,23 @@ class KubernetesService
         return $raw;
     }
 
+    /**
+     * Regenerate the cluster kubeconfig: issues a new client certificate
+     * (generation N+1) and revokes the previous one within seconds. Every tool
+     * using the old kubeconfig stops working.
+     *
+     * Returns once the task is queued (202). Poll get($uuid)['credential'] until
+     * 'regenerating' is false: 'generation' > 'base_generation' means done, equal
+     * means it failed.
+     *
+     * @param string $clusterUUID
+     * @return array{detail: string, mode: string, base_generation: int}
+     */
+    public function regenerateKubeconfig(string $clusterUUID): array
+    {
+        return $this->client->post("/kubernetes/{$clusterUUID}/kubeconfig/regenerate");
+    }
+
     public function move(string $clusterUUID, int $projectId): array
     {
         return $this->client->post("/kubernetes/{$clusterUUID}/move", [

@@ -512,6 +512,23 @@ $cluster = $client->kubernetes()->create([
 // Get kubeconfig
 $kubeconfig = $client->kubernetes()->getKubeconfig($cluster['uuid']);
 
+// Regenerate the kubeconfig (scope kubernetes:write).
+// WARNING: this issues a new client certificate and revokes the previous one within
+// seconds. Every tool still using the old kubeconfig stops working, and a security
+// email is sent. Download the new one with getKubeconfig() afterwards.
+$started = $client->kubernetes()->regenerateKubeconfig($cluster['uuid']);
+// ['detail' => ..., 'mode' => 'init'|'regenerate', 'base_generation' => int]
+
+// It returns once the task is queued. Poll the cluster until credential.regenerating
+// is false: generation > base_generation means done; equal means it failed.
+do {
+    sleep(3);
+    $credential = $client->kubernetes()->get($cluster['uuid'])['credential'] ?? [];
+} while (!empty($credential['regenerating']));
+$ok = ($credential['generation'] ?? 0) > $started['base_generation'];
+// Errors: 400 cluster not active/degraded, 409 another task running or a failed
+// regeneration still retrying, 429 10-minute cooldown (APIError).
+
 // List versions and plans
 $versions = $client->kubernetes()->listVersions();
 $plans = $client->kubernetes()->listPlans();
