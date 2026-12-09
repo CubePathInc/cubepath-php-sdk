@@ -54,7 +54,10 @@ class DNSService
      *     @type string $domain     Domain name
      *     @type int    $project_id Project ID (optional)
      * }
-     * @return array Zone with status "pending_verification"
+     * @return array Zone with status "pending_verification". When the domain needs an ownership
+     *               proof it has verification_txt_name and verification_txt_value: publish that TXT
+     *               record in the DNS that serves the domain now, then verify the zone (both null
+     *               when no proof is needed). The same fields come with the zone lists and getZone.
      */
     public function createZone(array $params): array
     {
@@ -76,7 +79,7 @@ class DNSService
      * Request zone verification.
      *
      * @param string $zoneUUID
-     * @return array Contains verified, message, next_check_at
+     * @return array Contains verified, detail (the explanation), next_check_at
      */
     public function verifyZone(string $zoneUUID): array
     {
