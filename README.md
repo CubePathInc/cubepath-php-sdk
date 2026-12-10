@@ -228,6 +228,9 @@ try {
 }
 $event = json_decode($body, true);
 if ($event['type'] === 'vps.spot.interruption_notice') {
+    // Delivery is at least once: de-duplicate on $event['id'] (evt_...).
+    // If $event['data']['kubernetes'] is not null the node is removed right away:
+    // action_at is only nominal there, do not wait for it.
     $deadline = $event['data']['interruption']['action_at'];
     // drain the server before $deadline
 }
