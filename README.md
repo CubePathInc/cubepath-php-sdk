@@ -893,6 +893,9 @@ $engines = $md->listEngines();
 $md->createUser($db['uuid'], 'ro', null, 'read', ['app']);
 $md->updateUser($db['uuid'], $user['uuid'], ['access_level' => 'write', 'database_scope' => null]);
 
+// Apache Kafka: the credentials also carry schema_registry_url, the https address of its Schema Registry (same user and password, HTTP Basic)
+$schemaRegistryUrl = $md->getCredentials($db['uuid'])['schema_registry_url'];
+
 // Apache Kafka: topics and ACL rules (a new user has access to nothing until it gets a rule)
 $topic = $md->createTopic($db['uuid'], ['name' => 'orders', 'partitions' => 3]);
 $md->createACL($db['uuid'], [
