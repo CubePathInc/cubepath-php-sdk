@@ -193,7 +193,7 @@ $spot = $client->vps()->spot($vpsId);          // interruption (or null) and int
 $history = $client->vps()->spotInterruptions($vpsId, ['state' => 'completed', 'limit' => 20]);
 
 $all = $client->spot()->listInterruptions(['project_id' => 7, 'since' => '2026-12-01T00:00:00Z']);
-$capacity = $client->spot()->capacity(['location' => 'Miami']); // 30 day interruption rate per plan
+$capacity = $client->spot()->capacity(['location' => 'us-mia-1']); // 30 day interruption rate per plan
 
 // Receive the events on a signed webhook (event destinations are the Object Storage ones)
 $destination = $client->objectStorage()->createEventDestination([
@@ -204,6 +204,9 @@ $client->spot()->createEventRule([
     'destination_uuid' => $destination['destination']['uuid'],
     'events' => ['vps.spot.interruption_notice', 'vps.spot.interrupted'],
 ]);
+$rules = $client->spot()->listEventRules();
+$client->spot()->updateEventRule($ruleUuid, ['enabled' => false]);
+$client->spot()->deleteEventRule($ruleUuid);
 ```
 
 Events: `vps.spot.interruption_notice`, `vps.spot.interrupted`, `vps.spot.interruption_risk` and
