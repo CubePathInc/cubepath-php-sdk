@@ -256,4 +256,32 @@ class ManagedDatabaseServiceTest extends TestCase
         $this->assertEquals('DELETE', $this->lastRequest()->getMethod());
         $this->assertEquals('/managed-databases/m1/acls/a2', $this->lastRequest()->getUri()->getPath());
     }
+
+    public function testRestoreReportOfARestoredInstance(): void
+    {
+        $report = [
+            'summary' => '1 topic restored, 1 gap',
+            'topics' => [[
+                'name' => 'orders',
+                'records' => 1200,
+                'retention_ms_original' => 3600000,
+                'retention_ms_final' => 86400000,
+                'retention_extended' => true,
+                'gaps' => [['partition' => 0, 'from_offset' => 10, 'to_offset' => 20]],
+            ]],
+            'warnings' => ['a gap in orders'],
+        ];
+        $client = $this->createClient([
+            new Response(200, [], json_encode(['uuid' => 'm2', 'engine' => 'kafka', 'restore_report' => $report])),
+            new Response(200, [], '{"uuid":"m1","engine":"kafka","restore_report":null}'),
+        ]);
+        $md = $client->managedDatabases();
+
+        $restored = $md->get('m2');
+        $this->assertSame('1 topic restored, 1 gap', $restored['restore_report']['summary']);
+        $this->assertSame(86400000, $restored['restore_report']['topics'][0]['retention_ms_final']);
+        $this->assertTrue($restored['restore_report']['topics'][0]['retention_extended']);
+        $this->assertSame(20, $restored['restore_report']['topics'][0]['gaps'][0]['to_offset']);
+        $this->assertNull($md->get('m1')['restore_report']);
+    }
 }

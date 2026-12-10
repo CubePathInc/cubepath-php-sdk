@@ -889,7 +889,7 @@ $md->delete($db['uuid']);
 // What each engine offers: versions, node counts, endpoints, features
 $engines = $md->listEngines();
 
-// ClickHouse: users take an access level and the databases they reach
+// ClickHouse: users take an access level and the databases they reach (the other engines refuse database_scope)
 $md->createUser($db['uuid'], 'ro', null, 'read', ['app']);
 $md->updateUser($db['uuid'], $user['uuid'], ['access_level' => 'write', 'database_scope' => null]);
 
@@ -906,7 +906,12 @@ $md->scale($db['uuid'], ['replicas' => 1, 'confirm_data_redundancy_loss' => true
 // Allowed networks (null opens the database to any address), on-demand backup and restore
 $md->update($db['uuid'], ['allowed_cidrs' => ['203.0.113.0/24']]);
 $md->backup($db['uuid']);
-$md->restore($db['uuid'], ['name' => 'orders-copy', 'restore_topics' => ['orders']]);
+$copy = $md->restore($db['uuid'], ['name' => 'orders-copy', 'restore_topics' => ['orders']]);
+// Once the restore has finished, the new instance carries the gaps of the backup and the final retention of each topic
+$report = $md->get($copy['uuid'])['restore_report'];
+foreach ($report['topics'] ?? [] as $t) {
+    echo $t['name'], ' ', $t['retention_ms_final'], ' ', count($t['gaps']), "\n";
+}
 ```
 
 ### DDoS Mitigation

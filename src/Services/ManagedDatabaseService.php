@@ -76,8 +76,11 @@ class ManagedDatabaseService
      * @return array The list fields plus topology, plan, location, backup_enabled,
      *               backup_schedule_cron, backup_hour_utc, backup_retention_days, engine_version
      *               (lowest exact version among the active servers), read_host (null in ClickHouse
-     *               and Kafka), billing_type, updated_at, restore_report (a finished Kafka restore:
-     *               the gaps of the backup and the final retention of each restored topic)
+     *               and Kafka), billing_type, updated_at, restore_report (null unless the instance
+     *               is a finished Kafka restore; then {summary, topics[{name, records,
+     *               retention_ms_original, retention_ms_final, retention_extended, gaps[{partition,
+     *               from_offset, to_offset}]}], warnings[]}: the gaps of the backup and the final
+     *               retention of each restored topic)
      */
     public function get(string $uuid): array
     {
@@ -334,8 +337,8 @@ class ManagedDatabaseService
      * List the database users of an instance. Passwords are never returned.
      *
      * @param string $uuid
-     * @return array List of users (uuid, username, status, access_level, database_scope (null: every
-     *               database), password_managed, created_at)
+     * @return array List of users (uuid, username, status, access_level, database_scope (ClickHouse
+     *               only; null: every database), password_managed, created_at)
      */
     public function listUsers(string $uuid): array
     {
@@ -351,7 +354,7 @@ class ManagedDatabaseService
      * @param string|null $accessLevel "read", "write" (default) or "admin". ClickHouse only: the
      *                    other engines refuse it
      * @param string[]|null $databaseScope Logical databases the user can reach; null for every
-     *                    database. ClickHouse only
+     *                    database. ClickHouse only: MySQL, PostgreSQL, Valkey and Kafka refuse it
      * @return array Contains detail, uuid, username, password, status ("pending")
      */
     public function createUser(
@@ -382,7 +385,7 @@ class ManagedDatabaseService
      * @param string $userUUID
      * @param array  $params {
      *     @type string     $access_level   "read", "write" or "admin" (optional)
-     *     @type array|null $database_scope Replaces the logical databases the user can reach; pass
+     *     @type array|null $database_scope ClickHouse only: replaces the logical databases the user can reach; pass
      *                                      null explicitly to give the user every database again
      *                                      (optional)
      * }
@@ -486,6 +489,11 @@ class ManagedDatabaseService
 
     /**
      * Create an access rule, applied in the background.
+     *
+     * The "admin" role is producer_consumer plus reading the configuration of the matching topics and
+     * deleting their consumer groups; it does not create, change or delete topics (use createTopic,
+     * updateTopic and deleteTopic). With a "prefixed" pattern every role but consumer can also create
+     * topics under the prefix with its own Kafka client.
      *
      * @param string $uuid
      * @param array  $params {
