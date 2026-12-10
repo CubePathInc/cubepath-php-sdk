@@ -149,4 +149,36 @@ class SpotServiceTest extends TestCase
         $this->expectException(\Cubepath\StorageEventSignatureException::class);
         Webhooks::verifyStorageEventSignature($secret, $ts, $body . ' ', 'v1=' . $sig, 300, 1790000000);
     }
+
+    public function testErrorsPropagateAsApiError(): void
+    {
+        $this->requestHistory = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(404, [], '{"detail":"not a spot instance","code":"vps.spot.not_spot"}'),
+            new Response(400, [], '{"detail":"invalid events"}'),
+        ]));
+        $client = new CubepathClient('test-token-123', [
+            'http_client' => new HttpClient(['handler' => $stack]),
+            'max_retries' => 0,
+            'rate_limit_per_sec' => 1000,
+        ]);
+
+        try {
+            $client->vps()->spot(1);
+            $this->fail('APIError expected');
+        } catch (\Cubepath\APIError $e) {
+            $this->assertEquals(404, $e->getCode());
+        }
+        $this->expectException(\Cubepath\APIError::class);
+        $client->spot()->createEventRule(['name' => 'x', 'destination_uuid' => 'd', 'events' => ['bad']]);
+    }
+
+    public function testRuleUuidIsUrlEncoded(): void
+    {
+        $client = $this->createClient(['{"uuid":"a/b c"}', '{"detail":"deleted"}']);
+        $client->spot()->updateEventRule('a/b c', ['enabled' => true]);
+        $client->spot()->deleteEventRule('a/b?c');
+        $this->assertEquals('PUT /spot/event-rules/a%2Fb%20c', $this->requestHistory[0]['request']->getMethod() . ' ' . $this->requestHistory[0]['request']->getUri()->getPath());
+        $this->assertEquals('/spot/event-rules/a%2Fb%3Fc', $this->requestHistory[1]['request']->getUri()->getPath());
+    }
 }
