@@ -182,6 +182,58 @@ $client->vps()->isos()->mount($vpsId, 'iso-id');
 $client->vps()->isos()->unmount($vpsId);
 ```
 
+### Spot instances
+
+Spot servers use plans whose `spot` flag is true (`$client->vps()->plans()`), and a VPS carries a
+`spot` block in its listing. A spot server is deleted with a short notice: read it, copy what you
+need and move your workload before `action_at`.
+
+```php
+$spot = $client->vps()->spot($vpsId);          // interruption (or null) and interruption_risk
+$history = $client->vps()->spotInterruptions($vpsId, ['state' => 'completed', 'limit' => 20]);
+
+$all = $client->spot()->listInterruptions(['project_id' => 7, 'since' => '2026-12-01T00:00:00Z']);
+$capacity = $client->spot()->capacity(['location' => 'Miami']); // 30 day interruption rate per plan
+
+// Receive the events on a signed webhook (event destinations are the Object Storage ones)
+$destination = $client->objectStorage()->createEventDestination([
+    'name' => 'spot-hook', 'type' => 'webhook', 'url' => 'https://example.com/spot',
+]);
+$client->spot()->createEventRule([
+    'name' => 'failover',
+    'destination_uuid' => $destination['destination']['uuid'],
+    'events' => ['vps.spot.interruption_notice', 'vps.spot.interrupted'],
+]);
+```
+
+Events: `vps.spot.interruption_notice`, `vps.spot.interrupted`, `vps.spot.interruption_risk` and
+`vps.spot.interruption_cancelled`. The signature is the same as for Object Storage events, so the
+receiver verifies it with `Webhooks::verifyStorageEventSignature()`:
+
+```php
+use Cubepath\StorageEventSignatureException;
+use Cubepath\Webhooks;
+
+$body = file_get_contents('php://input');
+try {
+    Webhooks::verifyStorageEventSignature(
+        $secret,
+        $_SERVER['HTTP_CUBEPATH_TIMESTAMP'] ?? '',
+        $body,
+        $_SERVER['HTTP_CUBEPATH_SIGNATURE'] ?? ''
+    );
+} catch (StorageEventSignatureException $e) {
+    http_response_code(401);
+    exit;
+}
+$event = json_decode($body, true);
+if ($event['type'] === 'vps.spot.interruption_notice') {
+    $deadline = $event['data']['interruption']['action_at'];
+    // drain the server before $deadline
+}
+http_response_code(204);
+```
+
 ### Baremetal
 
 A server is named by its uuid: the `id` of a server is its uuid, and `uuid` carries the same value. Every

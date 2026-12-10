@@ -24,6 +24,7 @@ use Cubepath\Services\ManagedDatabaseService;
 use Cubepath\Services\DDoSMitigationService;
 use Cubepath\Services\CloudAlertService;
 use Cubepath\Services\TranscoderService;
+use Cubepath\Services\SpotService;
 
 class CubepathClient
 {
@@ -68,6 +69,7 @@ class CubepathClient
     private ?DDoSMitigationService $ddosMitigation = null;
     private ?CloudAlertService $cloudAlerts = null;
     private ?TranscoderService $transcoder = null;
+    private ?SpotService $spot = null;
 
     public function __construct(string $apiToken, array $options = [])
     {
@@ -512,5 +514,13 @@ class CubepathClient
             $this->transcoder = new TranscoderService($this);
         }
         return $this->transcoder;
+    }
+
+    public function spot(): SpotService
+    {
+        if ($this->spot === null) {
+            $this->spot = new SpotService($this);
+        }
+        return $this->spot;
     }
 }

@@ -79,6 +79,35 @@ class VPSService
     }
 
     /**
+     * Spot block of a VPS: the interruption notice, if any, and the interruption risk.
+     *
+     * @param int $vpsId
+     * @return array interruption (null or id, action, notice_at, action_at, hard_stop_at) and
+     *               interruption_risk ("normal" or "elevated")
+     * @throws \Cubepath\APIError 404 when the server is not a spot instance
+     */
+    public function spot(int $vpsId): array
+    {
+        return $this->client->get("/vps/{$vpsId}/spot");
+    }
+
+    /**
+     * Interruption history of a VPS, even if it was already deleted.
+     *
+     * @param int   $vpsId
+     * @param array $opts {
+     *     @type string $state  "notified", "completed", "completed_by_customer" or "cancelled" (optional)
+     *     @type int    $limit  1 to 200, default 50 (optional)
+     *     @type string $before ISO 8601: pass next_before of the previous page (optional)
+     * }
+     * @return array Contains interruptions and next_before
+     */
+    public function spotInterruptions(int $vpsId, array $opts = []): array
+    {
+        return $this->client->get("/vps/{$vpsId}/spot/interruptions", $opts);
+    }
+
+    /**
      * Permanently destroy a VPS instance.
      *
      * @param int  $vpsId
