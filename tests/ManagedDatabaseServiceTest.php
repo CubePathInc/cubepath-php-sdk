@@ -148,4 +148,112 @@ class ManagedDatabaseServiceTest extends TestCase
         $md->deleteUser('m1', 'u1');
         $this->assertEquals('/managed-databases/m1/users/u1', $this->lastRequest()->getUri()->getPath());
     }
+
+    public function testEnginesBackupAndRestore(): void
+    {
+        $client = $this->createClient([
+            new Response(200, [], '[{"engine":"kafka","model":"leaderless","node_counts":[1,3],"features":{"topics":true,"user_levels":null}}]'),
+            new Response(200, [], '{"detail":"ok","uuid":"m1"}'),
+            new Response(201, [], '{"uuid":"m2","status":"provisioning"}'),
+            new Response(200, [], '{"detail":"ok","uuid":"m1","replicas":1}'),
+            new Response(200, [], '{"detail":"ok"}'),
+            new Response(201, [], '{"uuid":"m3","status":"provisioning"}'),
+        ]);
+        $md = $client->managedDatabases();
+
+        $engines = $md->listEngines();
+        $this->assertEquals('/managed-databases/engines', $this->lastRequest()->getUri()->getPath());
+        $this->assertEquals('leaderless', $engines[0]['model']);
+        $this->assertNull($engines[0]['features']['user_levels']);
+
+        $md->backup('m1');
+        $this->assertEquals('POST', $this->lastRequest()->getMethod());
+        $this->assertEquals('/managed-databases/m1/backups', $this->lastRequest()->getUri()->getPath());
+
+        $restored = $md->restore('m1', ['name' => 'copy', 'restore_to_time' => '2026-12-01T10:00:00', 'restore_topics' => ['a', 'b']]);
+        $this->assertEquals('/managed-databases/m1/restore', $this->lastRequest()->getUri()->getPath());
+        $this->assertEquals(['name' => 'copy', 'restore_to_time' => '2026-12-01T10:00:00', 'restore_topics' => ['a', 'b']], $this->lastBody());
+        $this->assertEquals('m2', $restored['uuid']);
+
+        $md->scale('m1', ['replicas' => 1, 'confirm_data_redundancy_loss' => true]);
+        $this->assertEquals(['replicas' => 1, 'confirm_data_redundancy_loss' => true], $this->lastBody());
+
+        $md->update('m1', ['allowed_cidrs' => null]);
+        $this->assertEquals('{"allowed_cidrs":null}', (string) $this->lastRequest()->getBody());
+
+        $md->create(['project_id' => 1, 'name' => 'events', 'engine' => 'kafka', 'version' => '4.0', 'plan_uuid' => 'p1', 'replicas' => 1, 'backup' => ['retention_days' => 7], 'allowed_cidrs' => ['203.0.113.0/24']]);
+        $this->assertEquals(['203.0.113.0/24'], $this->lastBody()['allowed_cidrs']);
+        $this->assertEquals(['retention_days' => 7], $this->lastBody()['backup']);
+    }
+
+    public function testCredentialsEndpointsAndUserAccess(): void
+    {
+        $client = $this->createClient([
+            new Response(200, [], '{"host":"k1.example","read_host":null,"port":9093,"uri":"k1.example:9093","endpoints":[{"name":"bootstrap","role":"bootstrap","protocol":"kafka","host":"k1.example","port":9093,"tls":true}],"connection_options":{"sasl_mechanism":"SCRAM-SHA-512"}}'),
+            new Response(201, [], '{"uuid":"u1","password":"generated"}'),
+            new Response(200, [], '{"detail":"ok","uuid":"u1","username":"ro","status":"pending","notice":null}'),
+            new Response(200, [], '{"detail":"ok","uuid":"u1","username":"ro","status":"pending"}'),
+        ]);
+        $md = $client->managedDatabases();
+
+        $creds = $md->getCredentials('m1');
+        $this->assertNull($creds['read_host']);
+        $this->assertEquals('bootstrap', $creds['endpoints'][0]['role']);
+        $this->assertEquals('SCRAM-SHA-512', $creds['connection_options']['sasl_mechanism']);
+
+        $md->createUser('m1', 'ro', null, 'read', ['a']);
+        $this->assertEquals(['username' => 'ro', 'access_level' => 'read', 'database_scope' => ['a']], $this->lastBody());
+
+        $md->updateUser('m1', 'u1', ['access_level' => 'admin', 'database_scope' => ['x']]);
+        $this->assertEquals('PATCH', $this->lastRequest()->getMethod());
+        $this->assertEquals('/managed-databases/m1/users/u1', $this->lastRequest()->getUri()->getPath());
+        $this->assertEquals(['access_level' => 'admin', 'database_scope' => ['x']], $this->lastBody());
+
+        $md->updateUser('m1', 'u1', ['database_scope' => null]);
+        $this->assertEquals('{"database_scope":null}', (string) $this->lastRequest()->getBody());
+    }
+
+    public function testTopicsAndACLs(): void
+    {
+        $client = $this->createClient([
+            new Response(200, [], '[{"uuid":"t1","name":"orders","retention_ms":null,"source":"external"}]'),
+            new Response(201, [], '{"uuid":"t2","name":"logs","status":"pending"}'),
+            new Response(200, [], '{"uuid":"t2","status":"pending"}'),
+            new Response(200, [], '{"uuid":"t2","status":"deleting"}'),
+            new Response(200, [], '[{"uuid":"a1","topic_pattern":"*","group_pattern":null}]'),
+            new Response(201, [], '{"uuid":"a2","status":"pending"}'),
+            new Response(200, [], '{"detail":"ok"}'),
+        ]);
+        $md = $client->managedDatabases();
+
+        $topics = $md->listTopics('m1');
+        $this->assertEquals('/managed-databases/m1/topics', $this->lastRequest()->getUri()->getPath());
+        $this->assertNull($topics[0]['retention_ms']);
+
+        $md->createTopic('m1', ['name' => 'logs', 'partitions' => 3, 'retention_ms' => 3600000]);
+        $this->assertEquals('POST', $this->lastRequest()->getMethod());
+        $this->assertEquals(['name' => 'logs', 'partitions' => 3, 'retention_ms' => 3600000], $this->lastBody());
+
+        $md->updateTopic('m1', 't2', ['partitions' => 6, 'retention_ms' => null]);
+        $this->assertEquals('PATCH', $this->lastRequest()->getMethod());
+        $this->assertEquals('/managed-databases/m1/topics/t2', $this->lastRequest()->getUri()->getPath());
+        $this->assertEquals('{"partitions":6,"retention_ms":null}', (string) $this->lastRequest()->getBody());
+
+        $this->assertEquals('deleting', $md->deleteTopic('m1', 't2')['status']);
+        $this->assertEquals('DELETE', $this->lastRequest()->getMethod());
+        $this->assertEquals('/managed-databases/m1/topics/t2', $this->lastRequest()->getUri()->getPath());
+
+        $acls = $md->listACLs('m1');
+        $this->assertEquals('/managed-databases/m1/acls', $this->lastRequest()->getUri()->getPath());
+        $this->assertNull($acls[0]['group_pattern']);
+
+        $rule = ['user_uuid' => 'u1', 'role' => 'consumer', 'topic_pattern_type' => 'prefixed', 'topic_pattern' => 'orders', 'group_pattern_type' => 'literal', 'group_pattern' => 'g'];
+        $md->createACL('m1', $rule);
+        $this->assertEquals('POST', $this->lastRequest()->getMethod());
+        $this->assertEquals($rule, $this->lastBody());
+
+        $md->deleteACL('m1', 'a2');
+        $this->assertEquals('DELETE', $this->lastRequest()->getMethod());
+        $this->assertEquals('/managed-databases/m1/acls/a2', $this->lastRequest()->getUri()->getPath());
+    }
 }

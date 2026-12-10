@@ -849,7 +849,7 @@ $url = (string) $s3->createPresignedRequest($command, '+24 hours')->getUri();
 
 ### Managed Databases
 
-MySQL, PostgreSQL and Valkey clusters. The plan decides the location. Creating, scaling,
+MySQL, PostgreSQL, Valkey, ClickHouse and Apache Kafka. The plan decides the location. Creating, scaling,
 reconfiguring, rotating credentials and deleting run in the background: poll `get()` until the
 status is `active` again.
 
@@ -862,10 +862,10 @@ $plans = $md->listPlans('postgresql');
 $db = $md->create([
     'project_id' => $projectId,
     'name' => 'orders',
-    'engine' => 'postgresql', // mysql, postgresql or valkey
+    'engine' => 'postgresql', // mysql, postgresql, valkey, clickhouse or kafka (see listEngines())
     'version' => '17.5.0',
     'plan_uuid' => $plans[0]['plans'][0]['uuid'],
-    'replicas' => 2,          // at least 3 for mysql, 2 for postgresql and valkey
+    'replicas' => 2,          // see node_counts of the engine
 ]);
 $detail = $md->get($db['uuid']); // poll until $detail['status'] === 'active'
 
@@ -885,6 +885,28 @@ $md->protection($db['uuid'], true);
 $metrics = $md->getMetrics($db['uuid'], ['cpu', 'memory'], '24h');
 
 $md->delete($db['uuid']);
+
+// What each engine offers: versions, node counts, endpoints, features
+$engines = $md->listEngines();
+
+// ClickHouse: users take an access level and the databases they reach
+$md->createUser($db['uuid'], 'ro', null, 'read', ['app']);
+$md->updateUser($db['uuid'], $user['uuid'], ['access_level' => 'write', 'database_scope' => null]);
+
+// Apache Kafka: topics and ACL rules (a new user has access to nothing until it gets a rule)
+$topic = $md->createTopic($db['uuid'], ['name' => 'orders', 'partitions' => 3]);
+$md->createACL($db['uuid'], [
+    'user_uuid' => $user['uuid'],
+    'role' => 'producer_consumer',
+    'topic_pattern_type' => 'prefixed',
+    'topic_pattern' => 'orders',
+]);
+$md->scale($db['uuid'], ['replicas' => 1, 'confirm_data_redundancy_loss' => true]); // from 3 servers to 1
+
+// Allowed networks (null opens the database to any address), on-demand backup and restore
+$md->update($db['uuid'], ['allowed_cidrs' => ['203.0.113.0/24']]);
+$md->backup($db['uuid']);
+$md->restore($db['uuid'], ['name' => 'orders-copy', 'restore_topics' => ['orders']]);
 ```
 
 ### DDoS Mitigation
