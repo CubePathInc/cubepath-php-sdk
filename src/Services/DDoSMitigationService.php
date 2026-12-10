@@ -76,7 +76,8 @@ class DDoSMitigationService
      * Get the protection profile of an IP or CIDR (the defaults when it has none).
      *
      * @param string $network
-     * @return array Profile levels, thresholds and modes
+     * @return array Profile levels, thresholds and modes, including udp_src_pps and the
+     *               read-only udp_validation_level_2_allowed
      */
     public function getProfile(string $network): array
     {
@@ -85,13 +86,24 @@ class DDoSMitigationService
 
     /**
      * Create or replace the protection profile of an IP or CIDR (a CIDR sets every IP in it).
-     * Omitted fields take their default value.
+     * Omitted fields take their default value, except udp_src_pps (like always_on_mitigation
+     * and symmetric_routing), which keeps its stored value when it is not sent.
+     *
+     * udp_validation_level is 0, 1 or 2: 0 off; 1 a per-source-IP UDP limit that acts only while
+     * the protected IP is under a UDP attack (above udp_threshold_pps); 2 strict, which also
+     * learns the sources seen in normal time and, under attack, drops the first packets of
+     * sources it has not seen before. Level 2 is only accepted with Premium Always-On or
+     * Always-On mitigation (the read-only udp_validation_level_2_allowed of getProfile() says
+     * whether it is). Both levels need udp_threshold_pps > 0.
      *
      * @param string $network
-     * @param array  $params Levels (0-10), *_threshold_pps / *_threshold_mbps, default_action,
+     * @param array  $params Levels (0-10, except udp_validation_level: 0, 1 or 2),
+     *                       *_threshold_pps / *_threshold_mbps, default_action,
      *                       country_mode / asn_mode / prefix_list_mode (0 off, 1 block list,
      *                       2 allow list), syn_flood_threshold, syn_flood_block_secs,
-     *                       always_on_mitigation, symmetric_routing
+     *                       always_on_mitigation, symmetric_routing,
+     *                       udp_src_pps (per-source UDP limit, 100 to 65534 and not above
+     *                       udp_threshold_pps; 0 or empty = udp_threshold_pps / 4, minimum 100)
      * @return array Contains detail
      */
     public function updateProfile(string $network, array $params): array

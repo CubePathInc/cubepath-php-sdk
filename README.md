@@ -899,7 +899,14 @@ $ips = $ddos->listIPs(['has_profile' => false]);
 
 // Protection profile (a CIDR sets every IP in it)
 $profile = $ddos->getProfile('203.0.113.10');
-$ddos->updateProfile('203.0.113.10', ['udp_validation_level' => 2, 'country_mode' => 1]);
+$ddos->updateProfile('203.0.113.10', ['udp_validation_level' => 1, 'udp_src_pps' => 500, 'country_mode' => 1]);
+// udp_validation_level: 0 off, 1 per-source UDP limit that acts only while the IP is under a UDP
+// attack (above udp_threshold_pps), 2 strict (also learns the usual sources and drops the first
+// packets of unknown ones under attack). Level 2 needs Always-On mitigation: getProfile() returns
+// the read-only udp_validation_level_2_allowed. Both levels need udp_threshold_pps > 0.
+// udp_src_pps is 100..65534 and not above udp_threshold_pps; 0 or empty = udp_threshold_pps / 4
+// (minimum 100). When udp_src_pps is left out of an update, its stored value is kept.
+$ddos->updateProfile('203.0.113.10', ['udp_validation_level' => 2]); // Always-On only
 $ddos->setProfileCountries('203.0.113.10', ['CN', 'RU']); // with country_mode 1 (block list)
 $ddos->deleteProfile('203.0.113.10'); // back to the defaults
 
