@@ -100,7 +100,9 @@ class ManagedDatabaseServiceTest extends TestCase
         ]);
         $md = $client->managedDatabases();
 
-        $this->assertEquals(5432, $md->getCredentials('m1')['port']);
+        $plain = $md->getCredentials('m1');
+        $this->assertEquals(5432, $plain['port']);
+        $this->assertNull($plain['schema_registry_url']);
         $this->assertEquals('/managed-databases/m1/credentials', $this->lastRequest()->getUri()->getPath());
 
         $md->rotateCredentials('m1');
@@ -189,7 +191,7 @@ class ManagedDatabaseServiceTest extends TestCase
     public function testCredentialsEndpointsAndUserAccess(): void
     {
         $client = $this->createClient([
-            new Response(200, [], '{"host":"k1.example","read_host":null,"port":9093,"uri":"k1.example:9093","endpoints":[{"name":"bootstrap","role":"bootstrap","protocol":"kafka","host":"k1.example","port":9093,"tls":true}],"connection_options":{"sasl_mechanism":"SCRAM-SHA-512"}}'),
+            new Response(200, [], '{"host":"k1.example","read_host":null,"port":9093,"uri":"k1.example:9093","endpoints":[{"name":"bootstrap","role":"bootstrap","protocol":"kafka","host":"k1.example","port":9093,"tls":true},{"name":"schema-registry","role":"schema_registry","protocol":"https","host":"k1.example","port":8081,"tls":true}],"connection_options":{"sasl_mechanism":"SCRAM-SHA-512"}}'),
             new Response(201, [], '{"uuid":"u1","password":"generated"}'),
             new Response(200, [], '{"detail":"ok","uuid":"u1","username":"ro","status":"pending","notice":null}'),
             new Response(200, [], '{"detail":"ok","uuid":"u1","username":"ro","status":"pending"}'),
@@ -200,6 +202,7 @@ class ManagedDatabaseServiceTest extends TestCase
         $this->assertNull($creds['read_host']);
         $this->assertEquals('bootstrap', $creds['endpoints'][0]['role']);
         $this->assertEquals('SCRAM-SHA-512', $creds['connection_options']['sasl_mechanism']);
+        $this->assertSame('https://k1.example:8081', $creds['schema_registry_url']);
 
         $md->createUser('m1', 'ro', null, 'read', ['a']);
         $this->assertEquals(['username' => 'ro', 'access_level' => 'read', 'database_scope' => ['a']], $this->lastBody());

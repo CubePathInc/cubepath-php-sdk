@@ -30,7 +30,7 @@ class ManagedDatabaseService
      *               "withprimary" or "leaderless", node_counts, default_port, endpoints[],
      *               connection_options, features{databases, topics, acls, user_levels, backups,
      *               point_in_time, point_in_time_precision, restore_topics, read_host, failovers,
-     *               switchover, allowed_cidrs}, backup_retention{min, max, default}, config,
+     *               switchover, allowed_cidrs, schema_registry}, backup_retention{min, max, default}, config,
      *               object_types, alert_metrics)
      */
     public function listEngines(): array
@@ -223,13 +223,24 @@ class ManagedDatabaseService
      * @param string $uuid
      * @return array Contains host, read_host, port, username, password, uri (the main endpoint; the
      *               Kafka uri is the bootstrap host:port), endpoints (every address: name, role
-     *               "primary", "read", "bootstrap" or "broker", protocol, host, port, tls) and
+     *               "primary", "read", "bootstrap", "broker" or "schema_registry" (Kafka: the Schema
+     *               Registry, same user and password as Kafka), protocol, host, port, tls),
      *               connection_options (client settings that are not a host or a port; Kafka:
-     *               security_protocol and sasl_mechanism)
+     *               security_protocol and sasl_mechanism) and schema_registry_url (https URL of the
+     *               Schema Registry built from its endpoint, null for engines without one)
      */
     public function getCredentials(string $uuid): array
     {
-        return $this->client->get("/managed-databases/{$uuid}/credentials");
+        $credentials = $this->client->get("/managed-databases/{$uuid}/credentials");
+        $credentials['schema_registry_url'] = null;
+        foreach ($credentials['endpoints'] ?? [] as $endpoint) {
+            if (($endpoint['role'] ?? null) === 'schema_registry') {
+                $credentials['schema_registry_url'] = "https://{$endpoint['host']}:{$endpoint['port']}";
+                break;
+            }
+        }
+
+        return $credentials;
     }
 
     /**
