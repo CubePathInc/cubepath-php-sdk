@@ -15,7 +15,7 @@ class GraphqlTransportTest extends TestCase
 {
     private array $history = [];
 
-    private function client(array $responses): CubepathClient
+    private function client(array $responses, int $maxRetries = 0): CubepathClient
     {
         $this->history = [];
         $stack = HandlerStack::create(new MockHandler($responses));
@@ -23,7 +23,7 @@ class GraphqlTransportTest extends TestCase
 
         return new CubepathClient('test-token-123', [
             'http_client' => new HttpClient(['handler' => $stack]),
-            'max_retries' => 0,
+            'max_retries' => $maxRetries,
             'rate_limit_per_sec' => 1000,
         ]);
     }
@@ -421,5 +421,77 @@ class GraphqlTransportTest extends TestCase
         $client = $this->client([new Response(200, [], '{"data":{"cdnSecurityTop":[]}}')]);
         $client->cdn()->securityAnalytics('z1', 'country');
         $this->assertCount(1, $this->history);
+    }
+
+    private static function gqlError(array ...$errors): Response
+    {
+        return new Response(200, [], json_encode(['data' => null, 'errors' => $errors]));
+    }
+
+    public function testAnErrorWithoutKnownCodeIs400(): void
+    {
+        foreach ([[['message' => 'Cannot query field "x"']], [['message' => 'odd', 'extensions' => ['code' => 'SOMETHING_NEW']]]] as $errors) {
+            $client = $this->client([self::gqlError(...$errors)]);
+            try {
+                $client->cdn()->getMetrics('z1', 'top-ips');
+                $this->fail('Expected APIError');
+            } catch (APIError $e) {
+                $this->assertSame(400, $e->getStatusCode());
+                $this->assertTrue($e->isBadRequest());
+            }
+        }
+    }
+
+    public function testTheFirstKnownCodeDecidesAndAllMessagesAreKept(): void
+    {
+        $client = $this->client([self::gqlError(
+            ['message' => 'no code'],
+            ['message' => 'denied', 'extensions' => ['code' => 'FORBIDDEN']],
+            ['message' => 'missing', 'extensions' => ['code' => 'NOT_FOUND']]
+        )]);
+        try {
+            $client->cdn()->getMetrics('z1', 'top-ips');
+            $this->fail('Expected APIError');
+        } catch (APIError $e) {
+            $this->assertSame(403, $e->getStatusCode());
+            $this->assertSame('no code; denied; missing', $e->getDetail());
+        }
+    }
+
+    public function testRateLimitedInTheBodyIsRetriedAfterRetryAfterMs(): void
+    {
+        $limited = self::gqlError(['message' => 'busy', 'extensions' => ['code' => 'RATE_LIMITED', 'retryAfterMs' => 5]]);
+        $client = $this->client([$limited, new Response(200, [], '{"data":{"cdnTopUrls":[]}}')], 2);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'top-urls'), true);
+        $this->assertSame([], $out['data']);
+        $this->assertCount(2, $this->history);
+    }
+
+    public function testRateLimitedGivesUpWithRetryAfterWhenRetriesRunOut(): void
+    {
+        $limited = self::gqlError(['message' => 'budget', 'extensions' => ['code' => 'RATE_LIMITED', 'reason' => 'budget', 'retryAfterMs' => 5]]);
+        $client = $this->client([$limited, $limited, $limited], 2);
+        try {
+            $client->cdn()->getMetrics('z1', 'top-urls');
+            $this->fail('Expected APIError');
+        } catch (APIError $e) {
+            $this->assertTrue($e->isRateLimited());
+            $this->assertSame(1, $e->getRetryAfter());
+            $this->assertCount(3, $this->history);
+        }
+    }
+
+    public function testALongRateLimitWaitIsNotRetried(): void
+    {
+        $limited = self::gqlError(['message' => 'budget', 'extensions' => ['code' => 'RATE_LIMITED', 'retryAfterMs' => 600000]]);
+        $client = $this->client([$limited, $limited], 3);
+        try {
+            $client->cdn()->getMetrics('z1', 'top-urls');
+            $this->fail('Expected APIError');
+        } catch (APIError $e) {
+            $this->assertSame(429, $e->getStatusCode());
+            $this->assertSame(600, $e->getRetryAfter());
+            $this->assertCount(1, $this->history);
+        }
     }
 }

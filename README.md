@@ -1183,7 +1183,7 @@ These methods read through the public GraphQL API (`POST /graphql`) instead of t
 | `kubernetes()->getMetrics()`, `getNodeMetrics()` | `kubernetesCluster { metrics, nodes { metrics, vps { metrics } } }` |
 | `objectStorage()->getUsage()`, `listEventDeliveries()` | `objectStorageUsage`, `objectStorageEventDeliveries` |
 
-A GraphQL error is thrown as an `APIError` with the status its `extensions.code` stands for: `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `RATE_LIMITED` 429, `BAD_USER_INPUT` and `QUERY_TOO_COMPLEX` 400, `METRICS_UNAVAILABLE` 503, anything else 500. A request is never repeated against the REST route.
+A GraphQL error is thrown as an `APIError` with the status its `extensions.code` stands for: `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `RATE_LIMITED` 429, `BAD_USER_INPUT` and `QUERY_TOO_COMPLEX` 400, `METRICS_UNAVAILABLE` 503, `INTERNAL_ERROR` 500, and anything else (or no code, as for a rejected query) 400. With several errors the first one with a known code decides. The server sends `RATE_LIMITED` with HTTP 200 and `extensions.retryAfterMs`: the call waits that long and tries again up to `max_retries` times (not when the wait is over 30 s), and the `APIError` that is finally thrown has the wait, in seconds, in `getRetryAfter()`. A request is never repeated against the REST route.
 
 What GraphQL does not return, and so the methods do not either (or only partly):
 

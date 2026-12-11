@@ -46,7 +46,14 @@ class CubepathClient
         'BAD_USER_INPUT' => 400,
         'QUERY_TOO_COMPLEX' => 400,
         'METRICS_UNAVAILABLE' => 503,
+        'INTERNAL_ERROR' => 500,
     ];
+
+    /** Status of a GraphQL error that has no code, or one this client does not know (a rejected query, for example). */
+    const GRAPHQL_DEFAULT_STATUS = 400;
+
+    /** A RATE_LIMITED answer that asks to wait longer than this (milliseconds) is not retried. */
+    const MAX_RATE_LIMIT_WAIT_MS = 30000;
 
     private HttpClient $httpClient;
     private string $apiToken;
@@ -185,8 +192,11 @@ class CubepathClient
      * client, token, headers and retries as every other call. A GraphQL error is thrown as an
      * APIError whose status comes from extensions.code: UNAUTHENTICATED 401, FORBIDDEN 403,
      * NOT_FOUND 404, RATE_LIMITED 429, BAD_USER_INPUT and QUERY_TOO_COMPLEX 400,
-     * METRICS_UNAVAILABLE 503 and anything else 500. A request is never sent to a REST route
-     * instead.
+     * METRICS_UNAVAILABLE 503, INTERNAL_ERROR 500 and anything else, or no code, 400. With several
+     * errors the first one that has a known code decides. The server answers RATE_LIMITED with HTTP
+     * 200: it is retried after extensions.retryAfterMs, up to max_retries, unless the wait is over
+     * 30 s; the APIError that is finally thrown carries the wait in getRetryAfter() (seconds). A
+     * request is never sent to a REST route instead.
      *
      * @param string $query
      * @param array  $variables
@@ -199,20 +209,35 @@ class CubepathClient
         if (!empty($variables)) {
             $body['variables'] = $variables;
         }
-        $response = $this->post('/graphql', $body);
-        if (!empty($response['errors'])) {
-            $status = 0;
+        for ($attempt = 0; ; $attempt++) {
+            $response = $this->post('/graphql', $body);
+            if (empty($response['errors'])) {
+                return $response['data'] ?? [];
+            }
+
+            $first = $response['errors'][0];
+            foreach ($response['errors'] as $error) {
+                if (isset(self::STATUS_BY_GRAPHQL_CODE[$error['extensions']['code'] ?? ''])) {
+                    $first = $error;
+                    break;
+                }
+            }
+            $status = self::STATUS_BY_GRAPHQL_CODE[$first['extensions']['code'] ?? ''] ?? self::GRAPHQL_DEFAULT_STATUS;
+            $waitMs = $status === 429 && isset($first['extensions']['retryAfterMs']) && is_numeric($first['extensions']['retryAfterMs'])
+                ? max(0, (int) $first['extensions']['retryAfterMs'])
+                : null;
+            if ($status === 429 && $attempt < $this->maxRetries && ($waitMs === null || $waitMs <= self::MAX_RATE_LIMIT_WAIT_MS)) {
+                usleep((int) (($waitMs !== null ? $waitMs / 1000 : $this->calculateBackoff($attempt + 1)) * 1_000_000));
+                continue;
+            }
+
             $messages = [];
             foreach ($response['errors'] as $error) {
                 $messages[] = $error['message'] ?? 'GraphQL error';
-                $candidate = self::STATUS_BY_GRAPHQL_CODE[$error['extensions']['code'] ?? ''] ?? 500;
-                if ($status === 0 || $candidate < $status) {
-                    $status = $candidate;
-                }
             }
-            throw new APIError($status, implode('; ', $messages));
+            $retryAfter = $waitMs !== null ? max(1, (int) ceil($waitMs / 1000)) : null;
+            throw new APIError($status, implode('; ', $messages), '', $retryAfter);
         }
-        return $response['data'] ?? [];
     }
 
     public function getRaw(string $path): string

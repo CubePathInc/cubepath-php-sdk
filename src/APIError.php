@@ -8,11 +8,16 @@ class APIError extends Exception
 {
     private int $statusCode;
     private string $detail;
+    private ?int $retryAfter;
 
-    public function __construct(int $statusCode, string $detail, string $message = '')
+    /**
+     * @param int|null $retryAfter Seconds to wait before trying again, when the server said so
+     */
+    public function __construct(int $statusCode, string $detail, string $message = '', ?int $retryAfter = null)
     {
         $this->statusCode = $statusCode;
         $this->detail = $detail;
+        $this->retryAfter = $retryAfter;
 
         $msg = $message ?: "API Error {$statusCode}: {$detail}";
         parent::__construct($msg, $statusCode);
@@ -38,6 +43,12 @@ class APIError extends Exception
     public function getStatusCode(): int
     {
         return $this->statusCode;
+    }
+
+    /** Seconds the server asked to wait, null when it did not say (a rate limited GraphQL answer carries it). */
+    public function getRetryAfter(): ?int
+    {
+        return $this->retryAfter;
     }
 
     public function getDetail(): string
