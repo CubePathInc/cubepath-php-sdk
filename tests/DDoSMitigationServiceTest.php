@@ -170,8 +170,8 @@ class DDoSMitigationServiceTest extends TestCase
     {
         $client = $this->createClient([
             new Response(200, [], '{"total":0,"ips":[]}'),
-            new Response(200, [], '{"total_logs":0,"logs":[]}'),
-            new Response(200, [], '{"total_pass":0,"total_drop":0,"buckets":[]}'),
+            new Response(200, [], '{"data":{"ddosTrafficCapture":[]}}'),
+            new Response(200, [], '{"data":{"ddosTrafficStats":{"intervalSeconds":300,"scrubber":[],"edge":[],"buckets":[]}}}'),
         ]);
         $d = $client->ddosMitigation();
 
@@ -181,10 +181,18 @@ class DDoSMitigationServiceTest extends TestCase
         $filters = ['start_time' => '2026-09-30T00:00:00Z', 'end_time' => '2026-09-30T01:00:00Z', 'destination_ip' => '203.0.113.10'];
         $d->queryTrafficCapture($filters);
         $this->assertEquals('POST', $this->lastRequest()->getMethod());
-        $this->assertEquals($filters, $this->lastBody());
+        $this->assertEquals('/graphql', $this->lastRequest()->getUri()->getPath());
+        $this->assertEquals(
+            ['filter' => ['startTime' => 1790726400, 'endTime' => 1790730000, 'destinationIp' => '203.0.113.10']],
+            $this->lastBody()['variables']
+        );
 
-        $d->getTrafficStats(['start_time' => 'a', 'end_time' => 'b', 'interval' => '5m']);
-        $this->assertEquals('/ddos-mitigation/traffic-capture/stats', $this->lastRequest()->getUri()->getPath());
+        $d->getTrafficStats(['start_time' => '2026-09-30T00:00:00Z', 'end_time' => '2026-09-30T00:10:00Z', 'interval' => '5m']);
+        $this->assertEquals('/graphql', $this->lastRequest()->getUri()->getPath());
+        $this->assertEquals(
+            ['filter' => ['startTime' => 1790726400, 'endTime' => 1790727000, 'interval' => 'M5']],
+            $this->lastBody()['variables']
+        );
     }
 
     public function testAttackDetailsAndGraph(): void

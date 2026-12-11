@@ -528,7 +528,8 @@ $client->cdn()->createWAFRule($zone['uuid'], [
 ]);
 
 // Get metrics: summary, requests, bandwidth, cache, status-codes, top-urls, top-countries,
-// top-asn, top-user-agents, blocked, pops, file-extensions or top-ja4 (raw JSON)
+// top-asn, top-user-agents, blocked, pops, file-extensions or top-ja4 (raw JSON; read through
+// GraphQL, see "GraphQL transport")
 $metrics = $client->cdn()->getMetrics($zone['uuid'], 'bandwidth', [
     'minutes' => 60,
     'country' => 'ES', // optional filters: country, asn, status_range, status, cache_status,
@@ -1169,6 +1170,32 @@ $response = $client->aiGateway()->chatCompletion([
 ]);
 echo $response['choices'][0]['message']['content'];
 ```
+
+## GraphQL transport
+
+These methods read through the public GraphQL API (`POST /graphql`) instead of the REST routes they used to call. Names, arguments and return values are the same; the request goes through the same HTTP client, token, retries and headers as every other call, and every request (REST and GraphQL) carries `X-CubePath-Client: cubepath-php-sdk/<version>` and the `cubepath-sdk-php/<version>` user agent.
+
+| Method | GraphQL field |
+|---|---|
+| `cdn()->getMetrics()`, `cdn()->topJa4()` | `cdnSummary`, `cdnRequests`, `cdnBandwidth`, `cdnBandwidthByRegion`, `cdnCache`, `cdnStatusCodes`, `cdnStatusSeries`, `cdnTopUrls`, `cdnTopCountries`, `cdnTopAsns`, `cdnTopUserAgents`, `cdnTopJa4`, `cdnTopIps`, `cdnTopReferers`, `cdnTopCachedUrls`, `cdnTopUncachedUrls`, `cdnBlocked`, `cdnPops`, `cdnFileExtensions`, `cdnLatency`, `cdnLatencySeries`, `cdnOriginSummary`, `cdnOriginServers`, `cdnOriginSeries`, `cdnWafSummary` with `cdnWafRules`, `cdnWafPaths` and `cdnWafCountries` (type `waf`), `cdnWafEvents` (type `waf/events`) |
+| `cdn()->securityAnalytics()`, `cdn()->securityTimeline()` | `cdnSecurityTop`, `cdnSecurityTimeline` |
+| `ddosMitigation()->queryTrafficCapture()`, `getTrafficStats()` | `ddosTrafficCapture`, `ddosTrafficStats` |
+| `kubernetes()->getMetrics()`, `getNodeMetrics()` | `kubernetesCluster { metrics, nodes { metrics, vps { metrics } } }` |
+| `objectStorage()->getUsage()`, `listEventDeliveries()` | `objectStorageUsage`, `objectStorageEventDeliveries` |
+
+A GraphQL error is thrown as an `APIError` with the status its `extensions.code` stands for: `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `RATE_LIMITED` 429, `BAD_USER_INPUT` and `QUERY_TOO_COMPLEX` 400, `METRICS_UNAVAILABLE` 503, anything else 500. A request is never repeated against the REST route.
+
+What GraphQL does not return, and so the methods do not either (or only partly):
+
+- `getMetrics()`: the `domain` and, except for `summary`, the `from` and `to` of the window. The window is still the one you asked for (`period_minutes`).
+- `getMetrics('origin-servers')`: `origin_uuid`, `origin_name`, `enabled`, `is_backup`, `priority`, `weight` and the `health_*` fields are always `null` (REST joined them from the origin list; use `cdn()->listOrigins()`).
+- `getMetrics('origin')`: `edge_requests`, `edge_bytes_sent` and both offload percentages are `null` when the window is longer than 1440 minutes, as before.
+- `securityAnalytics()`: `domain`, `retention_days` and `visitor_data_visible`.
+- `securityAnalytics()` and `securityTimeline()`: the `rule_uuid` filter. The filter takes the matcher names of the rule: pass them as `rule_names` (a list). `rule_uuid` is refused with an `InvalidArgumentException`.
+- `getMetrics()`: filters other than the ones of the CDN analytics are ignored by the origin metrics, which have no visitor dimension.
+- `queryTrafficCapture()`: `limit` is at most 20000 (REST allowed 100000). Times are sent as Unix seconds; ISO 8601 text without an offset is read as UTC.
+- `getNodeMetrics()`: `cpu_m` is the kubelet CPU ratio times the millicores the node can allocate; if the node reports no allocatable CPU the series is left out.
+- `listEventDeliveries()`: the bucket names come from one extra read of `listBuckets()` when the page has rows; a bucket that is gone has `bucket_name` null. When the history cannot be read the call throws a 503 `APIError`.
 
 ## Error Handling
 

@@ -4,6 +4,7 @@ namespace Cubepath\Services;
 
 use Cubepath\APIError;
 use Cubepath\CubepathClient;
+use Cubepath\GraphQL\RestShape;
 
 /**
  * Object Storage (S3 compatible): tiers, buckets, replication, access keys and usage.
@@ -477,7 +478,9 @@ class ObjectStorageService
      */
     public function listEventDeliveries(string $uuid, array $filters = []): array
     {
-        return $this->client->get('/object-storage/event-destinations/' . rawurlencode($uuid) . '/deliveries', $filters);
+        return RestShape::eventDeliveries($this->client, $uuid, $filters, function () {
+            return $this->listBuckets();
+        });
     }
 
     /**
@@ -625,7 +628,7 @@ class ObjectStorageService
      */
     public function getUsage(array $filters = []): array
     {
-        return $this->client->get(self::withTagFilter('/object-storage/usage', $filters));
+        return RestShape::objectStorageUsage($this->client, $filters);
     }
 
     /**

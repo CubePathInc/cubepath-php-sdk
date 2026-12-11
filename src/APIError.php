@@ -25,6 +25,9 @@ class APIError extends Exception
         $data = json_decode($body, true);
         if (json_last_error() === JSON_ERROR_NONE && isset($data['detail'])) {
             $detail = is_string($data['detail']) ? $data['detail'] : json_encode($data['detail']);
+        } elseif (json_last_error() === JSON_ERROR_NONE && isset($data['errors'][0]['message'])) {
+            // A GraphQL error answered with an HTTP error status (for example a rejected token).
+            $detail = (string) $data['errors'][0]['message'];
         } else {
             $detail = $body ?: "HTTP {$statusCode}";
         }

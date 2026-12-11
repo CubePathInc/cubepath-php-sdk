@@ -3,6 +3,7 @@
 namespace Cubepath\Services;
 
 use Cubepath\CubepathClient;
+use Cubepath\GraphQL\RestShape;
 
 /**
  * DDoS Mitigation of your IPs: protection profiles, filtering rules, geo, ASN and prefix list
@@ -362,7 +363,7 @@ class DDoSMitigationService
      */
     public function queryTrafficCapture(array $filters): array
     {
-        return $this->client->post('/ddos-mitigation/traffic-capture', $filters);
+        return RestShape::ddosCapture($this->client, $filters);
     }
 
     /**
@@ -378,6 +379,6 @@ class DDoSMitigationService
      */
     public function getTrafficStats(array $filters): array
     {
-        return $this->client->post('/ddos-mitigation/traffic-capture/stats', $filters);
+        return RestShape::ddosStats($this->client, $filters);
     }
 }

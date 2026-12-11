@@ -37,6 +37,17 @@ class CubepathClient
     const DEFAULT_RETRY_WAIT_MAX = 30.0;
     const DEFAULT_RATE_LIMIT_PER_SEC = 10;
 
+    /** HTTP status each GraphQL extensions.code is reported as. */
+    const STATUS_BY_GRAPHQL_CODE = [
+        'UNAUTHENTICATED' => 401,
+        'FORBIDDEN' => 403,
+        'NOT_FOUND' => 404,
+        'RATE_LIMITED' => 429,
+        'BAD_USER_INPUT' => 400,
+        'QUERY_TOO_COMPLEX' => 400,
+        'METRICS_UNAVAILABLE' => 503,
+    ];
+
     private HttpClient $httpClient;
     private string $apiToken;
     private string $baseUrl;
@@ -170,9 +181,12 @@ class CubepathClient
     }
 
     /**
-     * Run a query against POST /graphql and return its "data". Metrics (baremetal, NAT
-     * gateways...) are only served through GraphQL. A GraphQL error is thrown as an APIError;
-     * NOT_FOUND maps to 404.
+     * Run a query against POST /graphql and return its "data". It goes through the same HTTP
+     * client, token, headers and retries as every other call. A GraphQL error is thrown as an
+     * APIError whose status comes from extensions.code: UNAUTHENTICATED 401, FORBIDDEN 403,
+     * NOT_FOUND 404, RATE_LIMITED 429, BAD_USER_INPUT and QUERY_TOO_COMPLEX 400,
+     * METRICS_UNAVAILABLE 503 and anything else 500. A request is never sent to a REST route
+     * instead.
      *
      * @param string $query
      * @param array  $variables
@@ -187,17 +201,13 @@ class CubepathClient
         }
         $response = $this->post('/graphql', $body);
         if (!empty($response['errors'])) {
-            $status = 400;
+            $status = 0;
             $messages = [];
             foreach ($response['errors'] as $error) {
                 $messages[] = $error['message'] ?? 'GraphQL error';
-                $code = $error['extensions']['code'] ?? '';
-                if ($code === 'NOT_FOUND') {
-                    $status = 404;
-                } elseif ($code === 'FORBIDDEN') {
-                    $status = 403;
-                } elseif ($code === 'UNAUTHENTICATED') {
-                    $status = 401;
+                $candidate = self::STATUS_BY_GRAPHQL_CODE[$error['extensions']['code'] ?? ''] ?? 500;
+                if ($status === 0 || $candidate < $status) {
+                    $status = $candidate;
                 }
             }
             throw new APIError($status, implode('; ', $messages));
@@ -373,6 +383,7 @@ class CubepathClient
             'Content-Type' => 'application/json',
             'Accept' => 'application/json',
             'User-Agent' => $this->userAgent,
+            'X-CubePath-Client' => 'cubepath-php-sdk/' . self::VERSION,
         ]);
         $options['http_errors'] = false;
         return $options;

@@ -208,12 +208,17 @@ class ObjectStorageServiceTest extends TestCase
 
     public function testUsage(): void
     {
-        $client = $this->createClient([new Response(200, [], '{"period":"2026-09","available_months":["2026-09"]}')]);
+        $client = $this->createClient([new Response(200, [], '{"data":{"objectStorageUsage":{"period":"2026-09","since":1788220800,"until":1790812800,"metricsAvailable":true,"totalCost":0,"projectedCost":0,"tiers":[],"buckets":[],"availableMonths":["2026-09"]}}}')]);
         $usage = $client->objectStorage()->getUsage(['period' => '2026-09']);
 
-        $this->assertEquals('/object-storage/usage', $this->lastRequest()->getUri()->getPath());
-        $this->assertEquals('period=2026-09', $this->lastRequest()->getUri()->getQuery());
+        $this->assertEquals('POST', $this->lastRequest()->getMethod());
+        $this->assertEquals('/graphql', $this->lastRequest()->getUri()->getPath());
+        $this->assertEquals(
+            ['period' => '2026-09', 'projectId' => null, 'tier' => null, 'tag' => null],
+            $this->lastBody()['variables']
+        );
         $this->assertEquals(['2026-09'], $usage['available_months']);
+        $this->assertSame('2026-09-01T00:00:00', $usage['since']);
     }
 
     public function testBucketMetricsViaGraphql(): void
@@ -289,11 +294,14 @@ class ObjectStorageServiceTest extends TestCase
 
     public function testUsageTagFilter(): void
     {
-        $client = $this->createClient([new Response(200, [], '{"buckets":[{"uuid":"b1","tags":{"env":"prod"}}]}')]);
-        $usage = $client->objectStorage()->getUsage(['period' => '2026-09', 'tags' => ['env=prod']]);
+        $client = $this->createClient([new Response(200, [], '{"data":{"objectStorageUsage":{"period":"2026-09","since":1788220800,"until":1790812800,"metricsAvailable":true,"totalCost":0,"projectedCost":0,"tiers":[],"buckets":[{"uuid":"b1","name":"photos","status":"active","projectId":null,"tierUuid":"t1","storageGibHours":null,"storageGibMonth":null,"egressBytes":null,"cdnBytes":null,"classARequests":null,"classBRequests":null,"classBCdnRequests":null,"replicationEgressBytes":null,"cost":0,"tags":[{"key":"env","value":"prod"}]}],"availableMonths":["2026-09"]}}}')]);
+        $usage = $client->objectStorage()->getUsage(['period' => '2026-09', 'project_id' => 12, 'tags' => ['env=prod', 'team']]);
 
-        $this->assertEquals('/object-storage/usage', $this->lastRequest()->getUri()->getPath());
-        $this->assertEquals('period=2026-09&tag=env%3Dprod', $this->lastRequest()->getUri()->getQuery());
+        $this->assertEquals('/graphql', $this->lastRequest()->getUri()->getPath());
+        $this->assertSame(
+            ['period' => '2026-09', 'projectId' => '12', 'tier' => null, 'tag' => ['env=prod', 'team']],
+            $this->lastBody()['variables']
+        );
         $this->assertEquals(['env' => 'prod'], $usage['buckets'][0]['tags']);
     }
 

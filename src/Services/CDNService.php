@@ -3,6 +3,7 @@
 namespace Cubepath\Services;
 
 use Cubepath\CubepathClient;
+use Cubepath\GraphQL\RestShape;
 
 class CDNService
 {
@@ -205,7 +206,9 @@ class CDNService
     // --- Metrics ---
 
     /**
-     * Get CDN metrics (returns raw JSON).
+     * Get CDN metrics (returns raw JSON). Read through the public GraphQL API; the JSON has the shape
+     * the metrics routes of the REST API had, except zone domain and the from/to of the window (the
+     * routes that carried them) which GraphQL does not return. See the README, "GraphQL transport".
      *
      * @param string     $zoneUUID
      * @param string     $metricType One of summary, requests, bandwidth, cache, status-codes, top-urls,
@@ -222,28 +225,13 @@ class CDNService
      *     @type string $cache_status     Filter by cache status, e.g. "HIT" (optional)
      *     @type string $device_type      Filter by device type (optional)
      *     @type string $path_prefix      Filter by path prefix (optional)
+     *     @type string $compare          "previous_period" adds previous and delta to summary (optional)
      * }
      * @return string Raw JSON response
      */
     public function getMetrics(string $zoneUUID, string $metricType, ?array $params = null): string
     {
-        $path = "/cdn/zones/{$zoneUUID}/metrics/{$metricType}";
-
-        $query = [];
-        $keys = [
-            'minutes', 'interval_seconds', 'group_by', 'limit', 'country', 'asn',
-            'status_range', 'status', 'cache_status', 'device_type', 'path_prefix',
-        ];
-        foreach ($keys as $key) {
-            if ($params !== null && !empty($params[$key])) {
-                $query[$key] = $params[$key];
-            }
-        }
-        if (!empty($query)) {
-            $path .= '?' . http_build_query($query);
-        }
-
-        return $this->client->getRaw($path);
+        return RestShape::cdnMetrics($this->client, $zoneUUID, $metricType, $params);
     }
 
     /**
@@ -286,21 +274,16 @@ class CDNService
      *     @type int    $minutes   1 to 43200 (default 60)
      *     @type string $action    One of SECURITY_ANALYTICS_ACTIONS
      *     @type string $reason    Only this block reason
-     *     @type string $rule_uuid Only the events of this rule
+     *     @type string[] $rule_names Only the events of the rules with these matcher names (rule_uuid is not available)
      *     @type int    $limit     1 to 100 (default 20)
      * }
-     * @return array {zone_uuid, domain, period_minutes, by, retention_days, visitor_data_visible,
+     * @return array {zone_uuid, period_minutes, by,
      *               data: [{key, label, events, blocked, challenged, monitored, rate_limited}]}
+     *               (read through GraphQL: no domain, retention_days or visitor_data_visible)
      */
     public function securityAnalytics(string $zoneUUID, string $by, ?array $params = null): array
     {
-        $query = ['by' => $by];
-        foreach (['minutes', 'action', 'reason', 'rule_uuid', 'limit'] as $key) {
-            if ($params !== null && !empty($params[$key])) {
-                $query[$key] = $params[$key];
-            }
-        }
-        return $this->client->get("/cdn/zones/{$zoneUUID}/security-analytics", $query);
+        return RestShape::securityAnalytics($this->client, $zoneUUID, $by, $params);
     }
 
     /**
@@ -311,19 +294,13 @@ class CDNService
      *     @type int    $bucket    Width of each point in seconds, 60 to 86400 (default 300)
      *     @type string $action    One of SECURITY_ANALYTICS_ACTIONS
      *     @type string $reason    Only this block reason
-     *     @type string $rule_uuid Only the events of this rule
+     *     @type string[] $rule_names Only the events of the rules with these matcher names (rule_uuid is not available)
      * }
      * @return array List of {ts, blocked, challenged, monitored, rate_limited}
      */
     public function securityTimeline(string $zoneUUID, ?array $params = null): array
     {
-        $query = [];
-        foreach (['minutes', 'bucket', 'action', 'reason', 'rule_uuid'] as $key) {
-            if ($params !== null && !empty($params[$key])) {
-                $query[$key] = $params[$key];
-            }
-        }
-        return $this->client->get("/cdn/zones/{$zoneUUID}/security-analytics/timeline", $query);
+        return RestShape::securityTimeline($this->client, $zoneUUID, $params);
     }
 
     /**

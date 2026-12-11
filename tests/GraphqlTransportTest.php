@@ -1,0 +1,253 @@
+<?php
+
+namespace Cubepath\Tests;
+
+use Cubepath\APIError;
+use Cubepath\CubepathClient;
+use GuzzleHttp\Client as HttpClient;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\TestCase;
+
+class GraphqlTransportTest extends TestCase
+{
+    private array $history = [];
+
+    private function client(array $responses): CubepathClient
+    {
+        $this->history = [];
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $stack->push(Middleware::history($this->history));
+
+        return new CubepathClient('test-token-123', [
+            'http_client' => new HttpClient(['handler' => $stack]),
+            'max_retries' => 0,
+            'rate_limit_per_sec' => 1000,
+        ]);
+    }
+
+    public function testClientHeaderOnRestAndGraphql(): void
+    {
+        $client = $this->client([new Response(200, [], '[]'), new Response(200, [], '{"data":{"cdnTopUrls":[]}}')]);
+        $client->get('/vps');
+        $client->cdn()->getMetrics('z1', 'top-urls');
+
+        foreach ($this->history as $entry) {
+            $this->assertSame('cubepath-php-sdk/' . CubepathClient::VERSION, $entry['request']->getHeaderLine('X-CubePath-Client'));
+            $this->assertStringStartsWith('cubepath-sdk-php/', $entry['request']->getHeaderLine('User-Agent'));
+        }
+    }
+
+    public function errorCodes(): array
+    {
+        return [
+            'unauthenticated' => ['UNAUTHENTICATED', 401],
+            'forbidden' => ['FORBIDDEN', 403],
+            'not found' => ['NOT_FOUND', 404],
+            'rate limited' => ['RATE_LIMITED', 429],
+            'bad input' => ['BAD_USER_INPUT', 400],
+            'too complex' => ['QUERY_TOO_COMPLEX', 400],
+            'metrics unavailable' => ['METRICS_UNAVAILABLE', 503],
+            'internal' => ['INTERNAL_ERROR', 500],
+        ];
+    }
+
+    /**
+     * @dataProvider errorCodes
+     */
+    public function testErrorCodeBecomesTheStatusRestGave(string $code, int $status): void
+    {
+        $client = $this->client([new Response(200, [], json_encode([
+            'data' => null,
+            'errors' => [['message' => 'nope', 'extensions' => ['code' => $code, 'reason' => 'x']]],
+        ]))]);
+        try {
+            $client->cdn()->getMetrics('z1', 'top-ips');
+            $this->fail('Expected APIError');
+        } catch (APIError $e) {
+            $this->assertSame($status, $e->getStatusCode());
+            $this->assertSame('nope', $e->getDetail());
+        }
+    }
+
+    public function testHttpErrorWithGraphqlBody(): void
+    {
+        $client = $this->client([new Response(401, [], '{"errors":[{"message":"Authentication required","extensions":{"code":"UNAUTHENTICATED"}}]}')]);
+        try {
+            $client->cdn()->getMetrics('z1', 'summary');
+            $this->fail('Expected APIError');
+        } catch (APIError $e) {
+            $this->assertTrue($e->isUnauthorized());
+            $this->assertSame('Authentication required', $e->getDetail());
+        }
+    }
+
+    public function testWafSummaryAndEvents(): void
+    {
+        $waf = '{"data":{"summary":{"evaluated":950000,"flagged":630,"wouldBlock":210,"blocked":45,"skipped":2000,"ruleset":"managed@2026.11","notes":["log mode"]},'
+            . '"rules":[{"ruleId":"942100","category":"sqli","description":"SQL injection","hits":410}],'
+            . '"paths":[{"path":"/search","hits":380}],"countries":[{"country":"US","hits":300}]}}';
+        $events = '{"data":{"cdnWafEvents":[{"timestampMs":1796118072345,"host":"www.shop.example","method":"GET","path":"/search","status":200,'
+            . '"country":"US","asn":64497,"clientIp":null,"score":8,"wouldBlock":true,"ruleIds":["942100"],"ruleset":"managed@2026.11","requestId":"r1","pop":"AMS"}]}}';
+        $client = $this->client([new Response(200, [], $waf), new Response(200, [], $events)]);
+
+        $out = json_decode($client->cdn()->getMetrics('z1', 'waf', ['minutes' => 30]), true);
+        $this->assertSame(['ruleset', 'period_minutes', 'evaluated', 'flagged', 'would_block', 'blocked', 'skipped', 'top_rules', 'top_paths', 'top_countries', 'notes'], array_keys($out));
+        $this->assertSame('managed@2026.11', $out['ruleset']);
+        $this->assertSame('sqli', $out['top_rules'][0]['category']);
+        $this->assertSame('US', $out['top_countries'][0]['country']);
+        $vars = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
+        $this->assertSame(['zoneUuid' => 'z1', 'minutes' => 30], $vars);
+
+        $out = json_decode($client->cdn()->getMetrics('z1', 'waf/events', ['minutes' => 30, 'limit' => 2]), true);
+        $this->assertSame('2026-12-01T09:41:12.345Z', $out['events'][0]['timestamp']);
+        $this->assertNull($out['events'][0]['client_ip']);
+        $this->assertFalse($out['visitor_data_visible']);
+        $vars = json_decode((string) $this->history[1]['request']->getBody(), true)['variables'];
+        $this->assertSame(['zoneUuid' => 'z1', 'minutes' => 30, 'limit' => 2, 'minScore' => 0], $vars);
+    }
+
+    public function testRuleUuidFilterIsRefusedBeforeAnyRequest(): void
+    {
+        $client = $this->client([]);
+        $this->expectException(\InvalidArgumentException::class);
+        try {
+            $client->cdn()->securityTimeline('z1', ['rule_uuid' => 'r1']);
+        } finally {
+            $this->assertCount(0, $this->history);
+        }
+    }
+
+    public function testRuleNamesGoToTheFilter(): void
+    {
+        $client = $this->client([new Response(200, [], '{"data":{"cdnSecurityTimeline":[]}}')]);
+        $client->cdn()->securityTimeline('z1', ['rule_names' => ['block-bots'], 'reason' => 'firewall_rule']);
+        $vars = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
+        $this->assertEquals(['ruleNames' => ['block-bots'], 'reason' => 'firewall_rule'], $vars['filter']);
+    }
+
+    public function testCacheWithoutTrafficHasZeroRates(): void
+    {
+        $client = $this->client([new Response(200, [], '{"data":{"cdnCache":[]}}')]);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'cache'), true);
+        $this->assertSame(0.0, (float) $out['hit_rate']);
+        $this->assertSame([], $out['data']);
+    }
+
+    public function testOriginWithoutEdgeLeavesEdgeNull(): void
+    {
+        $origin = '{"data":{"cdnOriginSummary":{"originRequests":0,"answered":0,"failed":0,"status2xx":0,"status3xx":0,"status4xx":0,"status5xx":0,'
+            . '"bytesRead":0,"p50Ms":0,"p95Ms":0,"p99Ms":0,"totalP95Ms":0,"edgeIncluded":false,"edgeRequests":0,"edgeBytes":0}}}';
+        $client = $this->client([new Response(200, [], $origin)]);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'origin', ['minutes' => 2880]), true);
+        $this->assertNull($out['edge_requests']);
+        $this->assertNull($out['offload_bytes_pct']);
+        $this->assertSame(0.0, (float) $out['error_rate']);
+    }
+
+    public function testLatencyWithoutSamplesIsNull(): void
+    {
+        $zero = '{"samples":0,"p50":0,"p95":0,"p99":0}';
+        $client = $this->client([new Response(200, [], '{"data":{"cdnLatency":{"total":' . $zero . ',"hit":' . $zero . ',"miss":' . $zero . '}}}')]);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'latency'), true);
+        $this->assertNull($out['ttfb']['total']['p95_ms']);
+    }
+
+    public function testTopAsnNamesAnEmptyOrganization(): void
+    {
+        $client = $this->client([new Response(200, [], '{"data":{"cdnTopAsns":[{"asn":64500,"organization":"","requests":1,"bandwidth":2}]}}')]);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'top-asn'), true);
+        $this->assertSame('AS64500', $out['data'][0]['asn_name']);
+    }
+
+    public function testDeliveriesUnavailableIs503AndPageCursor(): void
+    {
+        $client = $this->client([new Response(200, [], '{"data":{"objectStorageEventDeliveries":{"available":false,"deliveries":[]}}}')]);
+        try {
+            $client->objectStorage()->listEventDeliveries('d1');
+            $this->fail('Expected APIError');
+        } catch (APIError $e) {
+            $this->assertSame(503, $e->getStatusCode());
+        }
+
+        // A short page has no next_before and an empty one reads no bucket list.
+        $client = $this->client([new Response(200, [], '{"data":{"objectStorageEventDeliveries":{"available":true,"deliveries":[]}}}')]);
+        $out = $client->objectStorage()->listEventDeliveries('d1', ['limit' => 5]);
+        $this->assertSame(['deliveries' => [], 'next_before' => null], $out);
+        $this->assertCount(1, $this->history);
+        $vars = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
+        $this->assertSame(['destinationUuid' => 'd1', 'status' => null, 'limit' => 5, 'before' => null], $vars);
+    }
+
+    public function testKubernetesNotFound(): void
+    {
+        $client = $this->client([
+            new Response(200, [], '{"data":{"kubernetesCluster":{"nodes":[{"name":"a","allocatable":null,"metrics":{"start":1,"end":2,"step":3,"series":[]},"vps":null}]}}}'),
+            new Response(200, [], '{"data":null,"errors":[{"message":"cluster not found","extensions":{"code":"NOT_FOUND"}}]}'),
+        ]);
+        try {
+            $client->kubernetes()->getNodeMetrics('c1', 'missing');
+            $this->fail('Expected APIError');
+        } catch (APIError $e) {
+            $this->assertTrue($e->isNotFound());
+        }
+        try {
+            $client->kubernetes()->getMetrics('c1', '1h');
+            $this->fail('Expected APIError');
+        } catch (APIError $e) {
+            $this->assertTrue($e->isNotFound());
+        }
+    }
+
+    public function testKubernetesTimeRanges(): void
+    {
+        $answer = '{"data":{"kubernetesCluster":{"metrics":{"start":1,"end":2,"step":3,"series":[]}}}}';
+        $client = $this->client(array_fill(0, 3, new Response(200, [], $answer)));
+        foreach (['3h' => 'H3', '30d' => 'D30', '7d' => 'D7'] as $in => $enum) {
+            $client->kubernetes()->getMetrics('c1', $in);
+            $vars = json_decode((string) end($this->history)['request']->getBody(), true)['variables'];
+            $this->assertSame($enum, $vars['range']);
+        }
+        $this->expectException(\InvalidArgumentException::class);
+        $client->kubernetes()->getMetrics('c1', 'forever');
+    }
+
+    public function testDdosStatsWithoutEdge(): void
+    {
+        $answer = '{"data":{"ddosTrafficStats":{"intervalSeconds":60,"scrubber":[{"ts":1796115600,"passCount":60,"dropCount":120,"passBytes":600,"dropBytes":1200}],'
+            . '"edge":null,"buckets":[{"ts":1796115600,"passCount":60,"droppedCount":120,"totalCount":180,"passBytes":600,"droppedBytes":1200,"totalBytes":1800}]}}}';
+        $client = $this->client([new Response(200, [], $answer)]);
+        $out = $client->ddosMitigation()->getTrafficStats(['start_time' => '2026-12-01T09:00:00Z', 'end_time' => '2026-12-01T09:01:00Z']);
+        $this->assertFalse($out['edge_available']);
+        $this->assertSame('1m', $out['interval']);
+        $this->assertSame(1.0, (float) $out['buckets'][0]['pass_pps']);
+        $this->assertSame(160.0, (float) $out['buckets'][0]['drop_bps']);
+        $vars = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
+        $this->assertSame('M1', $vars['filter']['interval']);
+    }
+
+    public function testDdosCaptureFilterNames(): void
+    {
+        $client = $this->client([new Response(200, [], '{"data":{"ddosTrafficCapture":[]}}')]);
+        $client->ddosMitigation()->queryTrafficCapture([
+            'start_time' => 1796115600, 'end_time' => '2026-12-01T09:05:00', 'destination_ip' => '192.0.2.0/24',
+            'exclude_src_ports' => [53], 'min_packet_len' => 40, 'has_payload' => false,
+            'include_tcp_flags' => ['syn'], 'include_actions' => ['drop'],
+        ]);
+        $vars = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
+        $this->assertSame([
+            'startTime' => 1796115600, 'endTime' => 1796115900, 'destinationIp' => '192.0.2.0/24',
+            'excludeSrcPorts' => [53], 'minPacketLen' => 40, 'hasPayload' => false,
+            'includeTcpFlags' => ['SYN'], 'includeActions' => ['DROP'],
+        ], $vars['filter']);
+    }
+
+    public function testUnknownTimeIsRefused(): void
+    {
+        $client = $this->client([]);
+        $this->expectException(\InvalidArgumentException::class);
+        $client->ddosMitigation()->queryTrafficCapture(['start_time' => 'yesterday-ish', 'end_time' => 'x', 'destination_ip' => '192.0.2.1']);
+    }
+}

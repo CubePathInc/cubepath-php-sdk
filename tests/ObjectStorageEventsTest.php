@@ -28,7 +28,8 @@ class ObjectStorageEventsTest extends TestCase
         $this->requestHistory = [];
         $responses = [new Response(201, [], '{"destination":{"uuid":"d1"},"signing_secret":"whsec_x"}')];
         for ($i = 1; $i < $count; $i++) {
-            $responses[] = new Response(200, [], '{}');
+            // The delivery history is read over GraphQL (route 7); the rest of the routes are REST.
+            $responses[] = new Response(200, [], $i === 6 ? '{"data":{"objectStorageEventDeliveries":{"available":true,"deliveries":[]}}}' : '{}');
         }
         $stack = HandlerStack::create(new MockHandler($responses));
         $stack->push(Middleware::history($this->requestHistory));
@@ -68,7 +69,7 @@ class ObjectStorageEventsTest extends TestCase
             'PATCH /object-storage/event-destinations/d1',
             'POST /object-storage/event-destinations/d1/rotate-secret',
             'POST /object-storage/event-destinations/d1/test',
-            'GET /object-storage/event-destinations/d1/deliveries?status=failed&limit=10&before=1790964001250',
+            'POST /graphql',
             'DELETE /object-storage/event-destinations/d1',
             'GET /object-storage/buckets/b1/event-rules',
             'POST /object-storage/buckets/b1/event-rules',
@@ -78,6 +79,26 @@ class ObjectStorageEventsTest extends TestCase
         $this->assertEquals(
             ['name' => 'r', 'destination_uuid' => 'd1', 'events' => ['object.created']],
             json_decode((string) $this->requestHistory[9]['request']->getBody(), true)
+        );
+    }
+
+    public function testDeliveriesVariables(): void
+    {
+        $this->requestHistory = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(200, [], '{"data":{"objectStorageEventDeliveries":{"available":true,"deliveries":[]}}}'),
+        ]));
+        $stack->push(Middleware::history($this->requestHistory));
+        $client = new CubepathClient('test-token-123', [
+            'http_client' => new HttpClient(['handler' => $stack]),
+            'max_retries' => 0,
+            'rate_limit_per_sec' => 1000,
+        ]);
+        $client->objectStorage()->listEventDeliveries('d1', ['status' => 'failed', 'limit' => 10, 'before' => 1790964001250]);
+        $request = end($this->requestHistory)['request'];
+        $this->assertEquals(
+            ['destinationUuid' => 'd1', 'status' => 'FAILED', 'limit' => 10, 'before' => 1790964001250],
+            json_decode((string) $request->getBody(), true)['variables']
         );
     }
 

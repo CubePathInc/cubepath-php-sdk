@@ -16,12 +16,21 @@ class ResourceActionsTest extends TestCase
 
     private array $requestHistory = [];
 
-    private function createClient(int $responses): CubepathClient
+    /**
+     * @param int|string[] $responses How many {"detail":"ok"} answers to queue, or the bodies to answer with
+     */
+    private function createClient($responses): CubepathClient
     {
         $this->requestHistory = [];
         $queue = [];
-        for ($i = 0; $i < $responses; $i++) {
-            $queue[] = new Response(200, [], '{"detail":"ok"}');
+        if (is_array($responses)) {
+            foreach ($responses as $body) {
+                $queue[] = new Response(200, [], $body);
+            }
+        } else {
+            for ($i = 0; $i < $responses; $i++) {
+                $queue[] = new Response(200, [], '{"detail":"ok"}');
+            }
         }
         $stack = HandlerStack::create(new MockHandler($queue));
         $stack->push(Middleware::history($this->requestHistory));
@@ -43,6 +52,19 @@ class ResourceActionsTest extends TestCase
         $this->assertEquals($path, $req->getUri()->getPath());
         $this->assertEquals($query, $req->getUri()->getQuery());
         $this->assertEquals($body, json_decode((string) $req->getBody(), true));
+    }
+
+    /**
+     * The last request must be a POST /graphql; returns its variables and checks the query names the field.
+     */
+    private function assertGraphql(string $field, array $variables): void
+    {
+        $req = end($this->requestHistory)['request'];
+        $this->assertEquals('POST', $req->getMethod());
+        $this->assertEquals('/graphql', $req->getUri()->getPath());
+        $body = json_decode((string) $req->getBody(), true);
+        $this->assertStringContainsString($field . '(', $body['query']);
+        $this->assertEquals($variables, $body['variables']);
     }
 
     public function testVPSActions(): void
@@ -185,19 +207,28 @@ class ResourceActionsTest extends TestCase
 
     public function testCDNCacheLimitsSecurityAnalyticsAndTopJa4(): void
     {
-        $client = $this->createClient(6);
+        $client = $this->createClient([
+            '{"detail":"ok"}',
+            '{"data":{"cdnSecurityTop":[]}}',
+            '{"data":{"cdnSecurityTop":[]}}',
+            '{"data":{"cdnSecurityTimeline":[]}}',
+            '{"data":{"cdnTopJa4":[]}}',
+            '{"detail":"ok"}',
+        ]);
         $cdn = $client->cdn();
 
         $cdn->getCacheLimits('z1');
         $this->assertLast('GET', '/cdn/zones/z1/cache-limits');
         $cdn->securityAnalytics('z1', 'ja4', ['minutes' => 60, 'action' => 'monitored', 'limit' => 10]);
-        $this->assertLast('GET', '/cdn/zones/z1/security-analytics', null, 'by=ja4&minutes=60&action=monitored&limit=10');
+        $this->assertGraphql('cdnSecurityTop', [
+            'zoneUuid' => 'z1', 'minutes' => 60, 'by' => 'JA4', 'limit' => 10, 'filter' => ['actions' => ['monitored']],
+        ]);
         $cdn->securityAnalytics('z1', 'reason');
-        $this->assertLast('GET', '/cdn/zones/z1/security-analytics', null, 'by=reason');
+        $this->assertGraphql('cdnSecurityTop', ['zoneUuid' => 'z1', 'minutes' => 60, 'by' => 'REASON']);
         $cdn->securityTimeline('z1', ['minutes' => 60, 'bucket' => 300]);
-        $this->assertLast('GET', '/cdn/zones/z1/security-analytics/timeline', null, 'minutes=60&bucket=300');
+        $this->assertGraphql('cdnSecurityTimeline', ['zoneUuid' => 'z1', 'minutes' => 60, 'bucketSeconds' => 300]);
         $cdn->topJa4('z1', ['minutes' => 30, 'limit' => 5]);
-        $this->assertLast('GET', '/cdn/zones/z1/metrics/top-ja4', null, 'minutes=30&limit=5');
+        $this->assertGraphql('cdnTopJa4', ['zoneUuid' => 'z1', 'minutes' => 30, 'limit' => 5]);
         $cdn->updateZone('z1', ['bot_protection' => ['mode' => 'challenge'], 'security' => ['level' => 'medium']]);
         $this->assertLast('PATCH', '/cdn/zones/z1', ['bot_protection' => ['mode' => 'challenge'], 'security' => ['level' => 'medium']]);
     }
@@ -212,12 +243,32 @@ class ResourceActionsTest extends TestCase
 
     public function testCDNMetricsFilters(): void
     {
-        $client = $this->createClient(2);
+        $summary = '{"totalRequests":1,"totalBandwidth":2,"cacheHitRate":0.0,"errorRate":0.0,"cacheHits":0,"cacheMisses":0,'
+            . '"cacheHitBytes":0,"cacheMissBytes":0,"cacheByteHitRate":0.0,"error4xxRate":0.0,"error5xxRate":0.0,"from":1796117370,"to":1796119170,'
+            . '"previous":null,"delta":null}';
+        $client = $this->createClient([
+            '{"data":{"cdnSummary":' . $summary . '}}',
+            '{"data":{"cdnTopUrls":[]}}',
+            '{"data":{"cdnTopUrls":[]}}',
+        ]);
 
         $client->cdn()->getMetrics('z1', 'summary');
-        $this->assertLast('GET', '/cdn/zones/z1/metrics/summary');
-        $client->cdn()->getMetrics('z1', 'top-urls', ['minutes' => 1440, 'limit' => 5, 'country' => 'ES', 'cache_status' => 'MISS']);
-        $this->assertLast('GET', '/cdn/zones/z1/metrics/top-urls', null, 'minutes=1440&limit=5&country=ES&cache_status=MISS');
+        $this->assertGraphql('cdnSummary', ['zoneUuid' => 'z1', 'minutes' => 60]);
+        $client->cdn()->getMetrics('z1', 'top-urls', ['minutes' => 1440, 'limit' => 5, 'country' => 'es', 'cache_status' => 'miss', 'status_range' => '5xx']);
+        $this->assertGraphql('cdnTopUrls', [
+            'zoneUuid' => 'z1', 'minutes' => 1440, 'limit' => 5,
+            'filter' => ['countries' => ['ES'], 'statusRange' => ['min' => 500, 'max' => 600], 'cacheStatus' => 'MISS'],
+        ]);
+
+        // A type the SDK does not know is refused: nothing is sent to a REST route instead.
+        $before = count($this->requestHistory);
+        try {
+            $client->cdn()->getMetrics('z1', 'nope');
+            $this->fail('Expected APIError');
+        } catch (\Cubepath\APIError $e) {
+            $this->assertSame(400, $e->getStatusCode());
+        }
+        $this->assertCount($before, $this->requestHistory);
     }
 
     public function testDNSHealthChecks(): void
@@ -253,15 +304,19 @@ class ResourceActionsTest extends TestCase
 
     public function testKubernetesActions(): void
     {
-        $client = $this->createClient(3);
+        $client = $this->createClient([
+            '{"detail":"ok"}',
+            '{"data":{"kubernetesCluster":{"metrics":{"start":1,"end":2,"step":300,"series":[]}}}}',
+            '{"data":{"kubernetesCluster":{"nodes":[{"name":"worker-1","allocatable":{"cpuM":2000},"metrics":{"start":1,"end":2,"step":300,"series":[]},"vps":null}]}}}',
+        ]);
         $k8s = $client->kubernetes();
 
         $k8s->protection('c1', true);
         $this->assertLast('POST', '/kubernetes/c1/protection', ['enabled' => true]);
         $k8s->getMetrics('c1');
-        $this->assertLast('GET', '/kubernetes/c1/metrics', null, 'time_range=1h');
+        $this->assertGraphql('kubernetesCluster', ['uuid' => 'c1', 'range' => 'H1']);
         $k8s->getNodeMetrics('c1', 'worker-1', '24h');
-        $this->assertLast('GET', '/kubernetes/c1/nodes/worker-1/metrics', null, 'time_range=24h');
+        $this->assertGraphql('kubernetesCluster', ['uuid' => 'c1', 'range' => 'H24']);
     }
 
     public function testSSHKeyAndProjectUpdate(): void

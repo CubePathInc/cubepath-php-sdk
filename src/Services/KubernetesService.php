@@ -3,6 +3,7 @@
 namespace Cubepath\Services;
 
 use Cubepath\CubepathClient;
+use Cubepath\GraphQL\RestShape;
 
 class KubernetesService
 {
@@ -132,7 +133,7 @@ class KubernetesService
      */
     public function getMetrics(string $clusterUUID, string $timeRange = '1h'): array
     {
-        return $this->client->get("/kubernetes/{$clusterUUID}/metrics", ['time_range' => $timeRange]);
+        return RestShape::kubernetesMetrics($this->client, $clusterUUID, $timeRange);
     }
 
     /**
@@ -145,10 +146,7 @@ class KubernetesService
      */
     public function getNodeMetrics(string $clusterUUID, string $nodeName, string $timeRange = '1h'): array
     {
-        return $this->client->get(
-            "/kubernetes/{$clusterUUID}/nodes/" . rawurlencode($nodeName) . '/metrics',
-            ['time_range' => $timeRange]
-        );
+        return RestShape::kubernetesNodeMetrics($this->client, $clusterUUID, $nodeName, $timeRange);
     }
 
     public function listLoadBalancers(string $clusterUUID): array
