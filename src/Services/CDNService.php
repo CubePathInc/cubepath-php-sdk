@@ -218,13 +218,16 @@ class CDNService
      *     @type int    $interval_seconds Bucket size of time series (requests, bandwidth, cache)
      *     @type string $group_by         "time" or "region" (bandwidth)
      *     @type int    $limit            Rows of the top-* and file-extensions lists
-     *     @type string $country          Filter by country code (optional)
-     *     @type string $asn              Filter by ASN (optional)
+     *     @type string $country          Filter by country code, or a comma separated list (optional)
+     *     @type string $asn              Filter by ASN, or a comma separated list of integers (optional)
      *     @type string $status_range     Filter by status class, e.g. "5xx" (optional)
-     *     @type string $status           Filter by status code (optional)
+     *     @type string $status           Filter by status code, or a comma separated list of integers; wins over status_range (optional)
      *     @type string $cache_status     Filter by cache status, e.g. "HIT" (optional)
      *     @type string $device_type      Filter by device type (optional)
      *     @type string $path_prefix      Filter by path prefix (optional)
+     *     (A route that is itself the breakdown by a filter ignores that filter: top-countries ignores country, top-asn asn,
+     *     top-cached-urls and top-uncached-urls cache_status, status-codes and status-series status and status_range,
+     *     blocked status, status_range and cache_status.)
      *     @type string $compare          "previous_period" adds previous and delta to summary (optional)
      * }
      * @return string Raw JSON response

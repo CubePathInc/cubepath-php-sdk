@@ -250,4 +250,53 @@ class GraphqlTransportTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $client->ddosMitigation()->queryTrafficCapture(['start_time' => 'yesterday-ish', 'end_time' => 'x', 'destination_ip' => '192.0.2.1']);
     }
+
+    private function filterOf(string $metric, array $params): ?array
+    {
+        $client = $this->client([new Response(200, [], '{"data":{"cdnStatusCodes":{"status2xx":0,"status3xx":0,"status4xx":0,"status5xx":0,"blocked":0}}}')]);
+        $client->cdn()->getMetrics('z1', $metric, $params);
+        $vars = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
+        return $vars['filter'] ?? null;
+    }
+
+    public function testFiltersTakeCommaSeparatedLists(): void
+    {
+        $this->assertSame(
+            ['countries' => ['ES', 'FR'], 'asns' => [13335, 15169], 'statuses' => [500, 502]],
+            $this->filterOf('requests', ['country' => 'es, fr', 'asn' => '13335,15169', 'status' => '500, 502'])
+        );
+        $this->assertSame(['countries' => ['ES']], $this->filterOf('requests', ['country' => 'es,,']));
+    }
+
+    public function testExplicitStatusWinsOverStatusRange(): void
+    {
+        $this->assertSame(['statuses' => [404]], $this->filterOf('requests', ['status' => '404', 'status_range' => '5xx']));
+        $this->assertSame(['statusRange' => ['min' => 500, 'max' => 600]], $this->filterOf('requests', ['status_range' => '5xx']));
+    }
+
+    public function testNonIntegerAsnOrStatusIsA400BeforeAnyRequest(): void
+    {
+        foreach (['asn' => 'AS13335', 'status' => '500,abc'] as $name => $value) {
+            $client = $this->client([]);
+            try {
+                $client->cdn()->getMetrics('z1', 'requests', [$name => $value]);
+                $this->fail('Expected APIError');
+            } catch (APIError $e) {
+                $this->assertSame(400, $e->getStatusCode());
+                $this->assertSame("{$name} filter must be a CSV of integers", $e->getDetail());
+                $this->assertCount(0, $this->history);
+            }
+        }
+    }
+
+    public function testARouteLeavesOutItsOwnBreakdownFilter(): void
+    {
+        $all = ['country' => 'ES', 'asn' => '1', 'status' => '500', 'cache_status' => 'hit', 'device_type' => 'mobile'];
+        $this->assertSame(['asns' => [1], 'statuses' => [500], 'cacheStatus' => 'HIT', 'deviceType' => 'MOBILE'], $this->filterOf('top-countries', $all));
+        $this->assertSame(['countries' => ['ES'], 'statuses' => [500], 'cacheStatus' => 'HIT', 'deviceType' => 'MOBILE'], $this->filterOf('top-asn', $all));
+        $this->assertSame(['countries' => ['ES'], 'asns' => [1], 'statuses' => [500], 'deviceType' => 'MOBILE'], $this->filterOf('top-cached-urls', $all));
+        $this->assertSame(['countries' => ['ES'], 'asns' => [1], 'statuses' => [500], 'deviceType' => 'MOBILE'], $this->filterOf('top-uncached-urls', $all));
+        $this->assertSame(['countries' => ['ES'], 'asns' => [1], 'cacheStatus' => 'HIT', 'deviceType' => 'MOBILE'], $this->filterOf('status-codes', $all + ['status_range' => '5xx']));
+        $this->assertSame(['countries' => ['ES'], 'asns' => [1], 'deviceType' => 'MOBILE'], $this->filterOf('blocked', $all));
+    }
 }

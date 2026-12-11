@@ -57,6 +57,20 @@ final class RestShape
     /** Fields that take no CdnFilter (the origin log has no visitor dimension). */
     private const NO_FILTER = ['origin', 'origin-servers', 'origin-timeseries'];
 
+    /**
+     * The filters a route leaves out because they are its own breakdown (the REST routes called
+     * metrics_context with omit=...): filtering top-countries by country would hide the others.
+     */
+    private const OWN_FILTERS = [
+        'top-countries' => ['country'],
+        'top-asn' => ['asn'],
+        'top-cached-urls' => ['cache_status'],
+        'top-uncached-urls' => ['cache_status'],
+        'status-codes' => ['status', 'status_range'],
+        'status-series' => ['status', 'status_range'],
+        'blocked' => ['status', 'status_range', 'cache_status'],
+    ];
+
     private const WAF_QUERY = 'query CdnMetricsWaf($zoneUuid: ID!, $minutes: Int!) { '
         . 'summary: cdnWafSummary(zoneUuid: $zoneUuid, minutes: $minutes) { evaluated flagged wouldBlock blocked skipped ruleset notes } '
         . 'rules: cdnWafRules(zoneUuid: $zoneUuid, minutes: $minutes, limit: 20) { ruleId category description hits } '
@@ -123,7 +137,7 @@ final class RestShape
             $add('compare', 'CdnCompare', strtoupper((string) $params['compare']));
         }
         if (!in_array($key, self::NO_FILTER, true)) {
-            $filter = self::cdnFilter($params);
+            $filter = self::cdnFilter($params, self::OWN_FILTERS[$key] ?? []);
             if (!empty($filter)) {
                 $add('filter', 'CdnFilter', $filter);
             }
@@ -135,32 +149,70 @@ final class RestShape
         return self::json(self::shapeCdn($key, $data[$field] ?? null, $zoneUUID, $minutes, $params));
     }
 
-    /** The REST filter parameters as a CdnFilter. */
-    private static function cdnFilter(array $params): array
+    /**
+     * The REST filter parameters as a CdnFilter. country, asn and status take a comma separated
+     * list; the filters named in $omit are left out.
+     *
+     * @param string[] $omit
+     * @throws APIError 400 when asn or status holds something that is not an integer
+     */
+    private static function cdnFilter(array $params, array $omit = []): array
     {
+        $given = function (string $name) use ($params, $omit): ?string {
+            if (in_array($name, $omit, true) || !isset($params[$name])) {
+                return null;
+            }
+            $value = trim((string) $params[$name]);
+            return $value === '' ? null : $value;
+        };
+        $csv = function (string $value): array {
+            return array_values(array_filter(array_map('trim', explode(',', $value)), function ($v) {
+                return $v !== '';
+            }));
+        };
+        $integers = function (string $name, string $value) use ($csv): array {
+            $out = [];
+            foreach ($csv($value) as $item) {
+                if (!preg_match('/^[+-]?\d+$/', $item)) {
+                    throw new APIError(400, "{$name} filter must be a CSV of integers");
+                }
+                $out[] = (int) $item;
+            }
+            return $out;
+        };
+
         $filter = [];
-        if (!empty($params['country'])) {
-            $filter['countries'] = [strtoupper((string) $params['country'])];
+        if (($v = $given('country')) !== null) {
+            $countries = array_map('strtoupper', $csv($v));
+            if ($countries) {
+                $filter['countries'] = $countries;
+            }
         }
-        if (!empty($params['asn'])) {
-            $filter['asns'] = [(int) $params['asn']];
+        if (($v = $given('asn')) !== null) {
+            $asns = $integers('asn', $v);
+            if ($asns) {
+                $filter['asns'] = $asns;
+            }
         }
-        if (!empty($params['status'])) {
-            $filter['statuses'] = [(int) $params['status']];
-        }
-        if (!empty($params['status_range'])) {
-            if (!preg_match('/^([1-5])xx$/i', (string) $params['status_range'], $m)) {
+        // An explicit status wins over status_range, as in the REST route.
+        if (($v = $given('status')) !== null) {
+            $statuses = $integers('status', $v);
+            if ($statuses) {
+                $filter['statuses'] = $statuses;
+            }
+        } elseif (($v = $given('status_range')) !== null) {
+            if (!preg_match('/^([1-5])xx$/i', $v, $m)) {
                 throw new \InvalidArgumentException('status_range must be a class such as "5xx"');
             }
             $filter['statusRange'] = ['min' => (int) $m[1] * 100, 'max' => ((int) $m[1] + 1) * 100];
         }
-        if (!empty($params['cache_status'])) {
-            $filter['cacheStatus'] = strtoupper((string) $params['cache_status']);
+        if (($v = $given('cache_status')) !== null) {
+            $filter['cacheStatus'] = strtoupper($v);
         }
-        if (!empty($params['device_type'])) {
-            $filter['deviceType'] = strtoupper((string) $params['device_type']);
+        if (($v = $given('device_type')) !== null) {
+            $filter['deviceType'] = strtoupper($v);
         }
-        if (!empty($params['path_prefix'])) {
+        if (!empty($params['path_prefix']) && !in_array('path_prefix', $omit, true)) {
             $filter['pathPrefix'] = (string) $params['path_prefix'];
         }
         return $filter;
