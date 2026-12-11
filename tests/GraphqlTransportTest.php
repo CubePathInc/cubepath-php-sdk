@@ -221,11 +221,29 @@ class GraphqlTransportTest extends TestCase
         $client = $this->client([new Response(200, [], $answer)]);
         $out = $client->ddosMitigation()->getTrafficStats(['start_time' => '2026-12-01T09:00:00Z', 'end_time' => '2026-12-01T09:01:00Z']);
         $this->assertFalse($out['edge_available']);
+        $this->assertNull($out['total_packets']);
+        foreach (['total_count', 'total_bytes', 'total_pps', 'total_bps'] as $key) {
+            $this->assertNull($out['buckets'][0][$key], $key);
+        }
+        $this->assertSame(120, $out['buckets'][0]['dropped_count']);
+        $this->assertSame(120, $out['dropped_packets']);
         $this->assertSame('1m', $out['interval']);
         $this->assertSame(1.0, (float) $out['buckets'][0]['pass_pps']);
         $this->assertSame(160.0, (float) $out['buckets'][0]['drop_bps']);
         $vars = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
         $this->assertSame('M1', $vars['filter']['interval']);
+    }
+
+    public function testDdosStatsWithEdgeKeepsTheTotals(): void
+    {
+        $answer = '{"data":{"ddosTrafficStats":{"intervalSeconds":60,"scrubber":[],'
+            . '"edge":[{"ts":1796115600,"totalCount":180,"totalBytes":1800}],"buckets":[{"ts":1796115600,"passCount":60,"droppedCount":120,"totalCount":180,"passBytes":600,"droppedBytes":1200,"totalBytes":1800}]}}}';
+        $client = $this->client([new Response(200, [], $answer)]);
+        $out = $client->ddosMitigation()->getTrafficStats(['start_time' => '2026-12-01T09:00:00Z', 'end_time' => '2026-12-01T09:01:00Z']);
+        $this->assertTrue($out['edge_available']);
+        $this->assertSame(180, $out['total_packets']);
+        $this->assertSame(180, $out['buckets'][0]['total_count']);
+        $this->assertSame(3.0, (float) $out['buckets'][0]['total_pps']);
     }
 
     public function testDdosCaptureFilterNames(): void

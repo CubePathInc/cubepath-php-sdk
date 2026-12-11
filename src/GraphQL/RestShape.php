@@ -781,6 +781,7 @@ final class RestShape
         $stats = $data['ddosTrafficStats'] ?? ['intervalSeconds' => 60, 'scrubber' => [], 'edge' => null, 'buckets' => []];
 
         $seconds = max(1, (int) $stats['intervalSeconds']);
+        $edge = ($stats['edge'] ?? null) !== null;
         $scrubber = [];
         foreach ($stats['scrubber'] as $b) {
             $scrubber[(int) $b['ts']] = $b;
@@ -803,10 +804,11 @@ final class RestShape
                 'drop_pps' => round($s['dropCount'] / $seconds, 2),
                 'pass_bps' => round($b['passBytes'] * 8 / $seconds, 2),
                 'drop_bps' => round($s['dropBytes'] * 8 / $seconds, 2),
-                'total_count' => $b['totalCount'],
-                'total_bytes' => $b['totalBytes'],
-                'total_pps' => round($b['totalCount'] / $seconds, 2),
-                'total_bps' => round($b['totalBytes'] * 8 / $seconds, 2),
+                // Everything the edge saw: null when the edge side could not be read.
+                'total_count' => $edge ? $b['totalCount'] : null,
+                'total_bytes' => $edge ? $b['totalBytes'] : null,
+                'total_pps' => $edge ? round($b['totalCount'] / $seconds, 2) : null,
+                'total_bps' => $edge ? round($b['totalBytes'] * 8 / $seconds, 2) : null,
                 'dropped_count' => $b['droppedCount'],
                 'dropped_bytes' => $b['droppedBytes'],
                 'dropped_pps' => round($b['droppedCount'] / $seconds, 2),
@@ -820,9 +822,9 @@ final class RestShape
             'interval' => $interval,
             'total_pass' => $totalPass,
             'total_drop' => $totalDrop,
-            'total_packets' => $totalPackets,
+            'total_packets' => $edge ? $totalPackets : null,
             'dropped_packets' => $dropped,
-            'edge_available' => $stats['edge'] !== null,
+            'edge_available' => $edge,
             'buckets' => $buckets,
         ];
     }
