@@ -31,6 +31,7 @@ class RestShapeContractTest extends TestCase
         'ddos-traffic-stats' => [],
         'kubernetes-metrics' => [],
         'kubernetes-node-metrics' => [],
+        'managed-database-metrics' => [],
         'object-storage-event-deliveries' => [],
         'object-storage-usage' => [],
     ];
@@ -162,6 +163,9 @@ class RestShapeContractTest extends TestCase
             case 'kubernetes-node-metrics':
                 preg_match('#^/kubernetes/([^/]+)/nodes/([^/]+)/metrics$#', $path, $m);
                 return $client->kubernetes()->getNodeMetrics($m[1], $m[2], $query['time_range']);
+            case 'managed-database-metrics':
+                preg_match('#^/managed-databases/([^/]+)/metrics$#', $path, $m);
+                return $client->managedDatabases()->getMetrics($m[1], explode(',', $query['metrics']), $query['time_range']);
             case 'object-storage-event-deliveries':
                 preg_match('#/event-destinations/([^/]+)/deliveries$#', $path, $m);
                 return $client->objectStorage()->listEventDeliveries($m[1], $query);

@@ -3,6 +3,7 @@
 namespace Cubepath\Services;
 
 use Cubepath\CubepathClient;
+use Cubepath\GraphQL\RestShape;
 
 /**
  * Managed Databases: MySQL, PostgreSQL, Valkey, ClickHouse and Apache Kafka run by CubePath.
@@ -287,20 +288,17 @@ class ManagedDatabaseService
     // --- Metrics ---
 
     /**
-     * Get time series of the instance.
+     * Get time series of the instance (read over GraphQL, ManagedDatabase.metrics).
      *
      * @param string   $uuid
-     * @param string[] $metrics   Subset of connections, cpu, memory, replication_lag (optional, default all)
-     * @param string   $timeRange "1h" (default), "24h", "7d", "30d"...
-     * @return array Contains start, end, metrics (name => list of [timestamp, value])
+     * @param string[] $metrics   Series names of the engine (connections, cpu, memory, replication_lag_seconds...;
+     *                            optional, default the list of the engine; an unknown name is a 400)
+     * @param string   $timeRange 1h (default), 3h, 6h, 12h, 24h, 3d, 7d or 30d
+     * @return array Contains start, end, step, metrics (name => list of [timestamp, value])
      */
     public function getMetrics(string $uuid, array $metrics = [], string $timeRange = '1h'): array
     {
-        $query = ['time_range' => $timeRange];
-        if (!empty($metrics)) {
-            $query['metrics'] = implode(',', $metrics);
-        }
-        return $this->client->get("/managed-databases/{$uuid}/metrics", $query);
+        return RestShape::managedDatabaseMetrics($this->client, $uuid, $metrics, $timeRange);
     }
 
     // --- Logical databases ---

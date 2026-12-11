@@ -8,6 +8,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Middleware;
+use Cubepath\APIError;
 use Cubepath\CubepathClient;
 
 class ManagedDatabaseServiceTest extends TestCase
@@ -96,7 +97,6 @@ class ManagedDatabaseServiceTest extends TestCase
             new Response(200, [], '{"detail":"Credentials rotation initiated.","uuid":"m1"}'),
             new Response(200, [], '{"engine":"postgresql","params":{}}'),
             new Response(200, [], '{"detail":"ok","requires_restart":[]}'),
-            new Response(200, [], '{"start":1,"end":2,"metrics":{"cpu":[]}}'),
         ]);
         $md = $client->managedDatabases();
 
@@ -115,10 +115,41 @@ class ManagedDatabaseServiceTest extends TestCase
         $md->updateConfig('m1', ['work_mem' => 8192]);
         $this->assertEquals('PATCH', $this->lastRequest()->getMethod());
         $this->assertEquals(['params' => ['work_mem' => 8192]], $this->lastBody());
+    }
 
-        $md->getMetrics('m1', ['cpu', 'memory'], '24h');
-        $this->assertEquals('/managed-databases/m1/metrics', $this->lastRequest()->getUri()->getPath());
-        $this->assertEquals('time_range=24h&metrics=cpu%2Cmemory', $this->lastRequest()->getUri()->getQuery());
+    public function testMetricsAreReadOverGraphql(): void
+    {
+        $answer = '{"data":{"managedDatabase":{"metrics":{"start":1,"end":2,"step":30,"series":['
+            . '{"name":"up","unit":"RATIO","points":[]},{"name":"cpu","unit":"RATIO","points":[{"ts":1,"value":0.5}]}]}}}}';
+        $client = $this->createClient([new Response(200, [], $answer), new Response(200, [], $answer)]);
+        $md = $client->managedDatabases();
+
+        $out = $md->getMetrics('m1');
+        $this->assertSame(['start' => 1, 'end' => 2, 'step' => 30, 'metrics' => ['up' => [], 'cpu' => [[1, 0.5]]]], $out);
+        $this->assertEquals('POST', $this->lastRequest()->getMethod());
+        $this->assertEquals('/graphql', $this->lastRequest()->getUri()->getPath());
+        $this->assertEquals(['uuid' => 'm1', 'range' => 'H1'], $this->lastBody()['variables']);
+
+        $md->getMetrics('m1', ['cpu', 'memory'], '7d');
+        $this->assertEquals(['uuid' => 'm1', 'range' => 'D7', 'metrics' => ['cpu', 'memory']], $this->lastBody()['variables']);
+    }
+
+    public function testMetricsOfAnUnknownInstanceAndErrors(): void
+    {
+        $client = $this->createClient([
+            new Response(200, [], '{"data":{"managedDatabase":null}}'),
+            new Response(200, [], '{"data":null,"errors":[{"message":"Metric \'x\' is not supported.","extensions":{"code":"BAD_USER_INPUT"}}]}'),
+            new Response(200, [], '{"data":null,"errors":[{"message":"down","extensions":{"code":"METRICS_UNAVAILABLE"}}]}'),
+        ]);
+        $md = $client->managedDatabases();
+        foreach ([[[], 404], [['x'], 400], [[], 503]] as [$names, $status]) {
+            try {
+                $md->getMetrics('m1', $names);
+                $this->fail('expected an APIError');
+            } catch (APIError $e) {
+                $this->assertSame($status, $e->getStatusCode());
+            }
+        }
     }
 
     public function testDatabasesAndUsers(): void

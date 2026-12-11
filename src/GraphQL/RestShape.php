@@ -1024,6 +1024,29 @@ final class RestShape
         ];
     }
 
+    // --- Managed databases ---------------------------------------------------------------------
+
+    /**
+     * GET /managed-databases/{uuid}/metrics over GraphQL (ManagedDatabase.metrics).
+     *
+     * @param string[] $metrics series names of the engine; empty is the default list of the engine
+     * @throws APIError
+     */
+    public static function managedDatabaseMetrics(CubepathClient $client, string $uuid, array $metrics, string $timeRange): array
+    {
+        $query = 'query ManagedDatabaseMetrics($uuid: ID!, $range: TimeRange!, $metrics: [String!]) { managedDatabase(uuid: $uuid) { '
+            . 'metrics(range: $range, metrics: $metrics) { start end step series { name unit points { ts value } } } } }';
+        $variables = ['uuid' => $uuid, 'range' => self::timeRange($timeRange)];
+        if (!empty($metrics)) {
+            $variables['metrics'] = array_values($metrics);
+        }
+        $data = $client->graphql($query, $variables);
+        if (empty($data['managedDatabase'])) {
+            throw new APIError(404, 'Managed database not found');
+        }
+        return self::seriesShape($data['managedDatabase']['metrics']);
+    }
+
     // --- Kubernetes ----------------------------------------------------------------------------
 
     /** @throws APIError */

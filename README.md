@@ -961,7 +961,7 @@ $md->updateConfig($db['uuid'], ['max_connections' => 200]);
 $md->scale($db['uuid'], ['replicas' => 3]);
 $md->rotateCredentials($db['uuid']);
 $md->protection($db['uuid'], true);
-$metrics = $md->getMetrics($db['uuid'], ['cpu', 'memory'], '24h');
+$metrics = $md->getMetrics($db['uuid'], ['cpu', 'memory'], '24h'); // over GraphQL, see "GraphQL transport"
 
 $md->delete($db['uuid']);
 
@@ -1181,6 +1181,7 @@ These methods read through the public GraphQL API (`POST /graphql`) instead of t
 | `cdn()->securityAnalytics()`, `cdn()->securityTimeline()` | `cdnSecurityTop`, `cdnSecurityTimeline` |
 | `ddosMitigation()->queryTrafficCapture()`, `getTrafficStats()` | `ddosTrafficCapture`, `ddosTrafficStats` |
 | `kubernetes()->getMetrics()`, `getNodeMetrics()` | `kubernetesCluster { metrics, nodes { metrics, vps { metrics } } }` |
+| `managedDatabases()->getMetrics()` | `managedDatabase { metrics }` |
 | `objectStorage()->getUsage()`, `listEventDeliveries()` | `objectStorageUsage`, `objectStorageEventDeliveries` |
 
 A GraphQL error is thrown as an `APIError` with the status its `extensions.code` stands for: `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `RATE_LIMITED` 429, `BAD_USER_INPUT` and `QUERY_TOO_COMPLEX` 400, `METRICS_UNAVAILABLE` 503, `INTERNAL_ERROR` 500, and anything else (or no code, as for a rejected query) 400. With several errors the first one with a known code decides. The server sends `RATE_LIMITED` with HTTP 200 and `extensions.retryAfterMs`: the call waits that long and tries again up to `max_retries` times (not when the wait is over 30 s), and the `APIError` that is finally thrown has the wait, in seconds, in `getRetryAfter()`. A request is never repeated against the REST route.
@@ -1193,6 +1194,7 @@ What GraphQL does not return, and so the methods do not either (or only partly):
 - `securityAnalytics()`: `domain`, `retention_days` and `visitor_data_visible`.
 - `securityAnalytics()`: the label of `by=reason` is the sentence of the four reasons that have one (the key otherwise), and the label of `by=rule` is the name of the rule of the zone. The names come from two extra REST reads (`/cdn/zones/{uuid}/rules` and `/waf-rules`); a matcher that no rule has, or that two rules share in its short form, keeps the label GraphQL gave. Other rankings send one request.
 - `securityAnalytics()` and `securityTimeline()`: the `rule_uuid` filter. The filter takes the matcher names of the rule: pass them as `rule_names` (a list). `rule_uuid` is refused with an `InvalidArgumentException`.
+- `managedDatabases()->getMetrics()`: the range is one of `1h 3h 6h 12h 24h 3d 7d 30d` (the REST route took any `<n>h` or `<n>d`; another value is a 400 from the server); an unknown metric name is a 400; with the metrics store down it is a 503 where REST answered empty series; the answer now carries `step`.
 - `getMetrics()`: filters other than the ones of the CDN analytics are ignored by the origin metrics, which have no visitor dimension.
 - `queryTrafficCapture()`: `limit` is at most 20000 (REST allowed 100000). Times are sent as Unix seconds; ISO 8601 text without an offset is read as UTC.
 - `getNodeMetrics()`: `cpu_m` is the kubelet CPU ratio times the millicores the node can allocate; if the node reports no allocatable CPU the series is left out.
