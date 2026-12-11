@@ -352,4 +352,13 @@ class GraphqlTransportTest extends TestCase
             $this->assertNull($out[$key], $key);
         }
     }
+
+    public function testNodeMetricsAskForEveryServerSeries(): void
+    {
+        $client = $this->client([new Response(200, [], '{"data":{"kubernetesCluster":{"nodes":[{"name":"a","allocatable":null,"metrics":{"start":1,"end":2,"step":3,"series":[]},"vps":null}]}}}')]);
+        $client->kubernetes()->getNodeMetrics('c1', 'a');
+        $query = json_decode((string) $this->history[0]['request']->getBody(), true)['query'];
+        $this->assertStringContainsString('vps { metrics(range: $range) {', $query);
+        $this->assertStringNotContainsString('CPU_USAGE', $query);
+    }
 }

@@ -196,7 +196,7 @@ The REST `metrics` object (name -> [[ts, value]]) is series[] ({name, unit, poin
 
 ### `kubernetes-node-metrics`
 
-The node is one element of KubernetesCluster.nodes (filter by name in the client). Kubelet series are renamed: cpu_m (millicores) becomes cpu_usage (RATIO of the allocatable CPU: cpu_m / 2000 in this fixture, 2000 m being the node's allocatable), mem_bytes becomes memory_usage (same bytes), ready is the same. The REST vps_* series come from nodes.vps.metrics (names without the vps_ prefix; only cpu_usage is shown). The vps selection uses the VPSMetric enum value CPU_USAGE.
+The node is one element of KubernetesCluster.nodes (filter by name in the client). Kubelet series are renamed: cpu_m (millicores) becomes cpu_usage (RATIO of the allocatable CPU: cpu_m / 2000 in this fixture, 2000 m being the node's allocatable), mem_bytes becomes memory_usage (same bytes), ready is the same. The REST vps_* series come from nodes.vps.metrics (names without the vps_ prefix; only cpu_usage is shown). The vps selection takes no metrics argument: it returns every series of the server.
 
 ### `managed-database-metrics`
 
