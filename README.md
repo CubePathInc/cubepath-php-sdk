@@ -1191,6 +1191,7 @@ What GraphQL does not return, and so the methods do not either (or only partly):
 - `getMetrics('origin-servers')`: `origin_uuid`, `origin_name`, `enabled`, `is_backup`, `priority`, `weight` and the `health_*` fields are always `null` (REST joined them from the origin list; use `cdn()->listOrigins()`).
 - `getMetrics('origin')`: `edge_requests`, `edge_bytes_sent` and both offload percentages are `null` when the window is longer than 1440 minutes, as before.
 - `securityAnalytics()`: `domain`, `retention_days` and `visitor_data_visible`.
+- `securityAnalytics()`: the label of `by=reason` is the sentence of the four reasons that have one (the key otherwise), and the label of `by=rule` is the name of the rule of the zone. The names come from two extra REST reads (`/cdn/zones/{uuid}/rules` and `/waf-rules`); a matcher that no rule has, or that two rules share in its short form, keeps the label GraphQL gave. Other rankings send one request.
 - `securityAnalytics()` and `securityTimeline()`: the `rule_uuid` filter. The filter takes the matcher names of the rule: pass them as `rule_names` (a list). `rule_uuid` is refused with an `InvalidArgumentException`.
 - `getMetrics()`: filters other than the ones of the CDN analytics are ignored by the origin metrics, which have no visitor dimension.
 - `queryTrafficCapture()`: `limit` is at most 20000 (REST allowed 100000). Times are sent as Unix seconds; ISO 8601 text without an offset is read as UTC.

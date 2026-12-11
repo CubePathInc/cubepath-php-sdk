@@ -384,4 +384,42 @@ class GraphqlTransportTest extends TestCase
         $vars = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
         $this->assertSame($expected, $vars['bucketSeconds']);
     }
+
+    public function testSecurityRankingByReasonResolvesTheLabels(): void
+    {
+        $top = '{"data":{"cdnSecurityTop":['
+            . '{"key":"rep_firehol","label":"rep_firehol","events":3,"blocked":3,"challenged":0,"monitored":0,"rateLimited":0},'
+            . '{"key":"blocked_ip","label":"blocked_ip","events":1,"blocked":1,"challenged":0,"monitored":0,"rateLimited":0}]}}';
+        $client = $this->client([new Response(200, [], $top)]);
+        $out = $client->cdn()->securityAnalytics('z1', 'reason');
+        $this->assertSame('Listed by FireHOL level1', $out['data'][0]['label']);
+        $this->assertSame('blocked_ip', $out['data'][1]['label']);
+        $this->assertCount(1, $this->history);
+    }
+
+    public function testSecurityRankingByRuleResolvesTheRuleName(): void
+    {
+        $top = '{"data":{"cdnSecurityTop":['
+            . '{"key":"r3f0c9b1e","label":"r3f0c9b1e","events":5,"blocked":5,"challenged":0,"monitored":0,"rateLimited":0},'
+            . '{"key":"r3f0c9b1e5a6d4c7e9f210a1b2c3d4e5f_blk","label":"x","events":4,"blocked":4,"challenged":0,"monitored":0,"rateLimited":0},'
+            . '{"key":"raaaaaaaa","label":"raaaaaaaa","events":2,"blocked":2,"challenged":0,"monitored":0,"rateLimited":0},'
+            . '{"key":"rbbbbbbbb","label":"rbbbbbbbb","events":1,"blocked":1,"challenged":0,"monitored":0,"rateLimited":0},'
+            . '{"key":"unknown","label":"unknown","events":1,"blocked":1,"challenged":0,"monitored":0,"rateLimited":0}]}}';
+        $rules = '[{"uuid":"3f0c9b1e-5a6d-4c7e-9f21-0a1b2c3d4e5f","name":"block-bots"},'
+            . '{"uuid":"aaaaaaaa-0000-0000-0000-000000000001","name":"one"},{"uuid":"aaaaaaaa-0000-0000-0000-000000000002","name":"two"}]';
+        $waf = '[{"uuid":"bbbbbbbb-0000-0000-0000-000000000001","name":"waf-one"}]';
+        $client = $this->client([new Response(200, [], $top), new Response(200, [], $rules), new Response(200, [], $waf)]);
+
+        $out = $client->cdn()->securityAnalytics('z1', 'rule');
+        $labels = array_column($out['data'], 'label');
+        // Two rules share the short matcher aaaaaaaa: no guess; the key is not a matcher: the label stays.
+        $this->assertSame(['block-bots', 'block-bots', 'raaaaaaaa', 'waf-one', 'unknown'], $labels);
+    }
+
+    public function testSecurityRankingByCountryReadsNoRules(): void
+    {
+        $client = $this->client([new Response(200, [], '{"data":{"cdnSecurityTop":[]}}')]);
+        $client->cdn()->securityAnalytics('z1', 'country');
+        $this->assertCount(1, $this->history);
+    }
 }

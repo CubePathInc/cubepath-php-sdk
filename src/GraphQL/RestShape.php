@@ -71,6 +71,14 @@ final class RestShape
         'blocked' => ['status', 'status_range', 'cache_status'],
     ];
 
+    /** Readable labels of the block reasons of the edge that have one. */
+    private const REASON_LABELS = [
+        'rep_firehol' => 'Listed by FireHOL level1',
+        'bot_js_score' => 'Browser signals scored low',
+        'bot_ja4_mismatch' => 'Browser fingerprint does not match its User-Agent',
+        'bot_no_score' => 'No browser signals after several pages',
+    ];
+
     private const WAF_QUERY = 'query CdnMetricsWaf($zoneUuid: ID!, $minutes: Int!) { '
         . 'summary: cdnWafSummary(zoneUuid: $zoneUuid, minutes: $minutes) { evaluated flagged wouldBlock blocked skipped ruleset notes } '
         . 'rules: cdnWafRules(zoneUuid: $zoneUuid, minutes: $minutes, limit: 20) { ruleId category description hits } '
@@ -628,14 +636,25 @@ final class RestShape
             . ') { key label events blocked challenged monitored rateLimited } }';
         $data = $client->graphql($query, $variables);
 
+        // The label of a rule is its name and the label of a reason is its sentence, as the REST
+        // route resolved them; the ranking by rule reads the rules of the zone (two more requests).
+        $ruleName = strtolower($by) === 'rule' ? self::ruleNames($client, $zoneUUID) : null;
+        $isReason = strtolower($by) === 'reason';
+
         return [
             'zone_uuid' => $zoneUUID,
             'period_minutes' => $minutes,
             'by' => $by,
-            'data' => self::map($data['cdnSecurityTop'] ?? [], function ($r) {
+            'data' => self::map($data['cdnSecurityTop'] ?? [], function ($r) use ($ruleName, $isReason) {
+                $label = $r['label'];
+                if ($ruleName !== null) {
+                    $label = $ruleName((string) $r['key']) ?? $label;
+                } elseif ($isReason) {
+                    $label = self::REASON_LABELS[$r['key']] ?? $label;
+                }
                 return [
                     'key' => $r['key'],
-                    'label' => $r['label'],
+                    'label' => $label,
                     'events' => $r['events'],
                     'blocked' => $r['blocked'],
                     'challenged' => $r['challenged'],
@@ -644,6 +663,43 @@ final class RestShape
                 ];
             }),
         ];
+    }
+
+    /**
+     * Maps a rule matcher of the edge ("r" + the first 8 or all 32 hex digits of the rule uuid,
+     * maybe "_blk") to the name of the rule of the zone (firewall and WAF rules); null when no
+     * rule matches. A short matcher shared by two rules is not guessed.
+     *
+     * @return callable(string): ?string
+     * @throws APIError
+     */
+    private static function ruleNames(CubepathClient $client, string $zoneUUID): callable
+    {
+        $byFull = [];
+        $byShort = [];
+        $seen = [];
+        $rules = array_merge(
+            $client->get("/cdn/zones/{$zoneUUID}/rules"),
+            $client->get("/cdn/zones/{$zoneUUID}/waf-rules")
+        );
+        foreach ($rules as $rule) {
+            $uuid = (string) ($rule['uuid'] ?? '');
+            if ($uuid === '' || isset($seen[$uuid])) {
+                continue;
+            }
+            $seen[$uuid] = true;
+            $clean = strtolower(str_replace('-', '', $uuid));
+            $byFull[$clean] = (string) ($rule['name'] ?? '');
+            $byShort[substr($clean, 0, 8)][] = (string) ($rule['name'] ?? '');
+        }
+
+        return function (string $key) use ($byFull, $byShort): ?string {
+            if (!preg_match('/^r([0-9a-f]{8}|[0-9a-f]{32})(_blk)?$/', $key, $m)) {
+                return null;
+            }
+            $name = strlen($m[1]) === 32 ? ($byFull[$m[1]] ?? '') : (count($byShort[$m[1]] ?? []) === 1 ? $byShort[$m[1]][0] : '');
+            return $name !== '' ? $name : null;
+        };
     }
 
     /** @throws APIError */
