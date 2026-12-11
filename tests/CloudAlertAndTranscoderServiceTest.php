@@ -77,6 +77,29 @@ class CloudAlertAndTranscoderServiceTest extends TestCase
         $this->assertEquals('DELETE', $this->lastRequest()->getMethod());
     }
 
+    public function testStateAlertsAndCatalog(): void
+    {
+        $client = $this->createClient([
+            new Response(201, [], '{"id":"t2","rule_kind":"state","operator":"eq","threshold":1}'),
+            new Response(200, [], '{"version":9,"targets":[],"limits":{}}'),
+        ]);
+        $a = $client->cloudAlerts();
+
+        $params = [
+            'project_id' => 3, 'name' => 'memory', 'target_type' => 'kubernetes_cluster', 'target_id' => 'c1',
+            'metric_type' => 'node_memory_pressure',
+            'actions' => [['action_type' => 'notify', 'notificator_id' => 'n1']],
+        ];
+        $this->assertEquals('state', $a->create($params)['rule_kind']);
+        $this->assertEquals($params, $this->lastBody());
+        $this->assertArrayNotHasKey('operator', $this->lastBody());
+        $this->assertArrayNotHasKey('threshold', $this->lastBody());
+
+        $this->assertEquals(9, $a->catalog()['version']);
+        $this->assertEquals('GET', $this->lastRequest()->getMethod());
+        $this->assertEquals('/triggers/catalog', $this->lastRequest()->getUri()->getPath());
+    }
+
     public function testObjectStorageAlerts(): void
     {
         $client = $this->createClient([

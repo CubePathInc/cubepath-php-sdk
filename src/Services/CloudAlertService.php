@@ -6,9 +6,11 @@ use Cubepath\BaremetalRef;
 use Cubepath\CubepathClient;
 
 /**
- * Cloud Alerts: watch a metric of a VPS, baremetal server, availability group, Object Storage
- * bucket or the Object Storage usage of the organization, and notify a channel (Slack, Discord
- * or email) when it crosses a threshold. An organization can have up to 50 alerts.
+ * Cloud Alerts: watch a signal of a resource (a VPS, a baremetal server, a Kubernetes cluster, a
+ * load balancer, an Object Storage bucket...) and notify a channel (Slack, Discord or email) when
+ * it crosses a threshold or, for the signals that are a state of the resource, when the resource
+ * gets into a bad state. catalog() lists what can be watched; the API checks the target, the
+ * signal and the condition when the alert is created. An organization can have up to 50 alerts.
  *
  * Monthly metrics (storage_cost_month and storage_egress_gb_month) notify once per month as soon
  * as the threshold is crossed and reset on the 1st (UTC). They only accept the "gt" and "gte"
@@ -26,6 +28,28 @@ class CloudAlertService
     // --- Alerts ---
 
     /**
+     * What can be watched, the same for every account.
+     *
+     * @return array {
+     *     @type int   $version
+     *     @type array $targets Each {type, id_kind, signals}: type is the value of target_type,
+     *                          id_kind says which id target_id takes (for example "vps_id" or
+     *                          "kubernetes_cluster_uuid") and each signal has key (the value of
+     *                          metric_type), kind ("threshold" or "state"), unit, range,
+     *                          range_min_exclusive, operators, defaults (threshold is null when
+     *                          the customer has to choose one), hysteresis, monthly, suggested,
+     *                          suggest_order, and fixed (state signals) or engines (some managed
+     *                          database signals) when they apply.
+     *     @type array $limits  Lowest and highest duration_seconds, cooldown_seconds and
+     *                          renotify_seconds
+     * }
+     */
+    public function catalog(): array
+    {
+        return $this->client->get('/triggers/catalog');
+    }
+
+    /**
      * List alerts.
      *
      * @param array $filters {
@@ -33,8 +57,9 @@ class CloudAlertService
      *     @type string $status     "enabled", "disabled", "triggered" or "resolved" (optional)
      * }
      * @return array List of alerts (id, project_id, name, target_type, target_id, target_name,
-     *               metric_type, operator, threshold, status, actions_count, ...). target_name is
-     *               the bucket name for bucket alerts and null otherwise.
+     *               metric_type, rule_kind, operator, threshold, status, actions_count, ...).
+     *               target_name is the name of the watched resource, when it has one, and null
+     *               otherwise. rule_kind is "threshold" or "state".
      */
     public function list(array $filters = []): array
     {
@@ -59,27 +84,25 @@ class CloudAlertService
      *     @type int    $project_id       Project ID (required)
      *     @type string $name             Alert name (required)
      *     @type string $description      (optional)
-     *     @type string $target_type      "vps", "baremetal", "availability_group",
-     *                                    "object_storage_bucket" or "organization" (required)
-     *     @type string $target_id        VPS ID, baremetal server uuid, availability group or bucket UUID, or
-     *                                    the organization ID as a string (required). A bucket alert
-     *                                    must be created in the bucket's project; an organization
-     *                                    alert is listed under project_id and deleted with it.
-     *     @type string $metric_type      (required) Servers and availability groups: "cpu", "ram",
-     *                                    "disk", "network_in" or "network_out" (baremetal only the
-     *                                    network ones). Buckets: "storage_size_gb" (GiB),
-     *                                    "storage_egress_gb_month" (GiB this month, before the free
-     *                                    tier), "storage_error_rate_5xx" or "storage_error_rate_403"
-     *                                    (percent of requests over the last 5 minutes, needs at
-     *                                    least 20 requests). Organization: "storage_cost_month" (USD
-     *                                    billed so far this month, about an hour behind billing) or
-     *                                    "storage_egress_gb_month".
-     *     @type string $operator         "gt", "lt", "gte", "lte" or "eq"; monthly metrics only "gt"
-     *                                    or "gte" (required)
-     *     @type float  $threshold        (required) 0 to 1000000 for server metrics. Object Storage
-     *                                    metrics need a value above 0 and at most 1048576 for
-     *                                    storage_size_gb, 100 for the error rates and 1000000 for
-     *                                    the monthly ones.
+     *     @type string $target_type      Kind of resource to watch, as listed by catalog() (for
+     *                                    example "vps", "baremetal", "availability_group",
+     *                                    "kubernetes_cluster", "load_balancer", "nat_gateway",
+     *                                    "cdn_zone", "managed_database", "object_storage_bucket"
+     *                                    or "organization") (required)
+     *     @type string $target_id        VPS ID, or the uuid of the other resources (baremetal
+     *                                    server uuid included); the catalog says which id each
+     *                                    target takes. For the organization, its ID as a string
+     *                                    (required). A bucket alert must be created in the bucket's
+     *                                    project; an organization alert is listed under project_id
+     *                                    and deleted with it.
+     *     @type string $metric_type      Signal to watch, a key of catalog() for the target type
+     *                                    (required)
+     *     @type string $operator         "gt", "lt", "gte", "lte" or "eq", as the signal allows
+     *                                    (monthly signals only "gt" or "gte"). Required for a
+     *                                    threshold signal; leave it out for a state signal.
+     *     @type float  $threshold        Required for a threshold signal, in the unit and within the
+     *                                    range of the signal in the catalog; leave it out for a state
+     *                                    signal, whose condition is fixed.
      *     @type int    $duration_seconds How long the condition must hold (optional, default 300,
      *                                    ignored by monthly metrics)
      *     @type int    $cooldown_seconds Minimum time between notifications (optional, default 600,

@@ -1012,9 +1012,9 @@ $stats = $ddos->getTrafficStats([
 
 ### Cloud Alerts
 
-Notify a Slack, Discord or email channel when a metric of a VPS, baremetal server,
-availability group or Object Storage bucket, or the Object Storage usage of the organization,
-crosses a threshold.
+Notify a Slack, Discord or email channel when a signal of a resource (a VPS, baremetal server,
+Kubernetes cluster, load balancer, NAT gateway, CDN zone, Object Storage bucket...) crosses a
+threshold, or when the resource gets into a bad state. `catalog()` lists what can be watched.
 
 ```php
 $alerts = $client->cloudAlerts();
@@ -1028,10 +1028,10 @@ $channel = $alerts->createNotificator([
 $alert = $alerts->create([
     'project_id' => $projectId,
     'name' => 'High CPU',
-    'target_type' => 'vps',      // vps, baremetal, availability_group, object_storage_bucket or organization
+    'target_type' => 'vps',      // a type of the catalog: vps, baremetal, kubernetes_cluster, load_balancer...
     'target_id' => (string) $vpsId,
-    'metric_type' => 'cpu',      // cpu, ram, disk, network_in or network_out
-    'operator' => 'gt',          // gt, lt, gte, lte or eq
+    'metric_type' => 'cpu',      // a key of the catalog for the target type
+    'operator' => 'gt',          // gt, lt, gte, lte or eq (not for a state signal)
     'threshold' => 90,
     'duration_seconds' => 300,
     'actions' => [['action_type' => 'notify', 'notificator_id' => $channel['id']]],
@@ -1062,6 +1062,18 @@ $bucketAlert = $alerts->create([
     'threshold' => 500,
     'actions' => [['action_type' => 'notify', 'notificator_id' => $channel['id']]],
 ]);
+
+// A state signal has a fixed condition: no operator and no threshold.
+$memory = $alerts->create([
+    'project_id' => $projectId,
+    'name' => 'Node memory pressure',
+    'target_type' => 'kubernetes_cluster',
+    'target_id' => $clusterUuid,
+    'metric_type' => 'node_memory_pressure',
+    'actions' => [['action_type' => 'notify', 'notificator_id' => $channel['id']]],
+]);
+
+$catalog = $alerts->catalog(); // targets, signals, units and ranges
 
 $alerts->update($alert['id'], ['status' => 'disabled']);
 $events = $alerts->history($alert['id']);
