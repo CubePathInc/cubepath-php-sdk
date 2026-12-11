@@ -144,7 +144,7 @@ asn_name is organization. REST falls back to 'AS<n>' for an empty name; GraphQL 
 
 ### `cdn-metrics-top-countries`
 
-country_code is country (ISO alpha-2); country_name has no GraphQL field: the client maps the code to a name (Intl.DisplayNames or its own table).
+country_code and country_name are both the country (ISO alpha-2): the REST route put the code in country_name, there is no name to look up.
 
 ### `cdn-metrics-top-ips`
 

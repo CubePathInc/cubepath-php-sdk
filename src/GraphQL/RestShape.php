@@ -262,7 +262,8 @@ final class RestShape
                 return $head + ['data' => self::map($rows, function ($r) {
                     return [
                         'country_code' => $r['country'],
-                        'country_name' => CountryNames::name((string) $r['country']),
+                        // The REST route put the code in both keys.
+                        'country_name' => $r['country'],
                         'requests' => $r['requests'],
                         'bandwidth' => $r['bandwidth'],
                     ];
