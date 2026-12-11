@@ -361,4 +361,27 @@ class GraphqlTransportTest extends TestCase
         $this->assertStringContainsString('vps { metrics(range: $range) {', $query);
         $this->assertStringNotContainsString('CPU_USAGE', $query);
     }
+
+    public function bucketDefaults(): array
+    {
+        return [
+            'default window' => [null, 60, 300],
+            'up to 7500 minutes stays 300' => [null, 7500, 300],
+            'a 30 day window widens it' => [null, 43200, 1728],
+            'just over the edge' => [null, 7501, 301],
+            'explicit bucket is kept' => [60, 43200, 60],
+        ];
+    }
+
+    /**
+     * @dataProvider bucketDefaults
+     */
+    public function testSecurityTimelineAlwaysSendsABucketWidthWithin1500Points(?int $bucket, int $minutes, int $expected): void
+    {
+        $client = $this->client([new Response(200, [], '{"data":{"cdnSecurityTimeline":[]}}')]);
+        $params = ['minutes' => $minutes] + ($bucket === null ? [] : ['bucket' => $bucket]);
+        $client->cdn()->securityTimeline('z1', $params);
+        $vars = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
+        $this->assertSame($expected, $vars['bucketSeconds']);
+    }
 }

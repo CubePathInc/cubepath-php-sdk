@@ -651,14 +651,11 @@ final class RestShape
     {
         $params = $params ?? [];
         $minutes = !empty($params['minutes']) ? (int) $params['minutes'] : 60;
-        $declared = ['$zoneUuid: ID!', '$minutes: Int!'];
-        $args = ['zoneUuid: $zoneUuid', 'minutes: $minutes'];
-        $variables = ['zoneUuid' => $zoneUUID, 'minutes' => $minutes];
-        if (!empty($params['bucket'])) {
-            $declared[] = '$bucketSeconds: Int!';
-            $args[] = 'bucketSeconds: $bucketSeconds';
-            $variables['bucketSeconds'] = (int) $params['bucket'];
-        }
+        // 300 s, or the smallest width that keeps the window within 1500 points (the REST default).
+        $bucket = !empty($params['bucket']) ? (int) $params['bucket'] : max(300, (int) ceil($minutes * 60 / 1500));
+        $declared = ['$zoneUuid: ID!', '$minutes: Int!', '$bucketSeconds: Int!'];
+        $args = ['zoneUuid: $zoneUuid', 'minutes: $minutes', 'bucketSeconds: $bucketSeconds'];
+        $variables = ['zoneUuid' => $zoneUUID, 'minutes' => $minutes, 'bucketSeconds' => $bucket];
         $filter = self::securityFilter($params);
         if (!empty($filter)) {
             $declared[] = '$filter: CdnSecurityTopFilter';

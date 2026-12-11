@@ -294,7 +294,7 @@ class CDNService
      *
      * @param array|null $params {
      *     @type int    $minutes   1 to 43200 (default 60)
-     *     @type int    $bucket    Width of each point in seconds, 60 to 86400 (default 300)
+     *     @type int    $bucket    Width of each point in seconds, 60 to 86400 (default 300, or the smallest width that keeps the window within 1500 points)
      *     @type string $action    One of SECURITY_ANALYTICS_ACTIONS
      *     @type string $reason    Only this block reason
      *     @type string[] $rule_names Only the events of the rules with these matcher names (rule_uuid is not available)
