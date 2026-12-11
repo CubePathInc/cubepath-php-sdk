@@ -120,7 +120,7 @@ error_rate ((failed + status5xx) * 100 / originRequests) and the two offload per
 
 ### `cdn-metrics-origin-servers`
 
-share_pct and error_rate are derived by REST; the origin_uuid/origin_name/priority/weight/health_* fields are joined from MySQL by REST (match_servers) and null here: GraphQL cdnOriginServers has no such fields in the contract (it is an impossible 1:1 until a match is added). last_seen (RFC 3339) is lastSeenMs (Unix ms). answered is origin_requests - failed.
+share_pct (1 decimal) and error_rate are derived by REST; the times are null when answered is 0 and last_seen is null when lastSeenMs is 0; the origin_uuid/origin_name/priority/weight/health_* fields are joined from MySQL by REST (match_servers) and null here: GraphQL cdnOriginServers has no such fields in the contract (it is an impossible 1:1 until a match is added). last_seen (RFC 3339, whole seconds, Z) is lastSeenMs (Unix ms). answered is origin_requests - failed.
 
 ### `cdn-metrics-origin-timeseries`
 

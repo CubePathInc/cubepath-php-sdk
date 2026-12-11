@@ -427,16 +427,16 @@ final class RestShape
                         'health_detail' => null,
                         'health_changed_at' => null,
                         'origin_requests' => $n,
-                        'share_pct' => $total > 0 ? round($n * 100 / $total, 2) : 0.0,
+                        'share_pct' => $total > 0 ? round($n * 100 / $total, 1) : 0.0,
                         'failed' => $r['failed'],
                         'status_4xx' => $r['status4xx'],
                         'status_5xx' => $r['status5xx'],
                         'error_rate' => $n > 0 ? round(($r['failed'] + $r['status5xx']) * 100 / $n, 2) : 0.0,
                         'bytes_from_origin' => $r['bytesRead'],
-                        'response_time_p50_ms' => $r['p50Ms'],
-                        'response_time_p95_ms' => $r['p95Ms'],
-                        'total_time_p95_ms' => $r['totalP95Ms'],
-                        'last_seen' => gmdate('Y-m-d\TH:i:s', intdiv((int) $r['lastSeenMs'], 1000)) . sprintf('.%03dZ', ((int) $r['lastSeenMs']) % 1000),
+                        'response_time_p50_ms' => self::originMs($r, 'p50Ms'),
+                        'response_time_p95_ms' => self::originMs($r, 'p95Ms'),
+                        'total_time_p95_ms' => self::originMs($r, 'totalP95Ms'),
+                        'last_seen' => self::isoSeconds((int) $r['lastSeenMs']),
                     ];
                 })];
 
@@ -447,9 +447,9 @@ final class RestShape
                         'origin_requests' => $r['originRequests'],
                         'failed' => $r['failed'],
                         'status_5xx' => $r['status5xx'],
-                        'response_time_p50_ms' => $r['p50Ms'],
-                        'response_time_p95_ms' => $r['p95Ms'],
-                        'response_time_p99_ms' => $r['p99Ms'],
+                        'response_time_p50_ms' => self::originMs($r, 'p50Ms'),
+                        'response_time_p95_ms' => self::originMs($r, 'p95Ms'),
+                        'response_time_p99_ms' => self::originMs($r, 'p99Ms'),
                     ];
                 })];
         }
@@ -507,15 +507,27 @@ final class RestShape
             'status_5xx' => $d['status5xx'],
             'error_rate' => $n > 0 ? round(($d['failed'] + $d['status5xx']) * 100 / $n, 2) : 0.0,
             'bytes_from_origin' => $d['bytesRead'],
-            'response_time_p50_ms' => $d['p50Ms'],
-            'response_time_p95_ms' => $d['p95Ms'],
-            'response_time_p99_ms' => $d['p99Ms'],
-            'total_time_p95_ms' => $d['totalP95Ms'],
+            'response_time_p50_ms' => self::originMs($d, 'p50Ms'),
+            'response_time_p95_ms' => self::originMs($d, 'p95Ms'),
+            'response_time_p99_ms' => self::originMs($d, 'p99Ms'),
+            'total_time_p95_ms' => self::originMs($d, 'totalP95Ms'),
             'edge_requests' => $edge ? $d['edgeRequests'] : null,
             'edge_bytes_sent' => $edge ? $d['edgeBytes'] : null,
             'offload_requests_pct' => $edge && $d['edgeRequests'] > 0 ? round(($d['edgeRequests'] - $n) * 100 / $d['edgeRequests'], 1) : null,
             'offload_bytes_pct' => $edge && $d['edgeBytes'] > 0 ? round(($d['edgeBytes'] - $d['bytesRead']) * 100 / $d['edgeBytes'], 1) : null,
         ];
+    }
+
+    /** A time of the origin log in ms, rounded to 2 decimals; null when no attempt got an answer (0 ms would be a lie). */
+    private static function originMs(array $row, string $key)
+    {
+        return (int) ($row['answered'] ?? 0) > 0 ? round((float) $row[$key], 2) : null;
+    }
+
+    /** A time in epoch milliseconds as the whole second in UTC, null for 0 (never seen). */
+    private static function isoSeconds(int $ms): ?string
+    {
+        return $ms > 0 ? gmdate('Y-m-d\TH:i:s\Z', intdiv($ms, 1000)) : null;
     }
 
     /** GraphQL percentiles are 0 when there are no samples; REST gave null. */

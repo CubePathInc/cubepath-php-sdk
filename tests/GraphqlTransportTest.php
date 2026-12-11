@@ -299,4 +299,39 @@ class GraphqlTransportTest extends TestCase
         $this->assertSame(['countries' => ['ES'], 'asns' => [1], 'cacheStatus' => 'HIT', 'deviceType' => 'MOBILE'], $this->filterOf('status-codes', $all + ['status_range' => '5xx']));
         $this->assertSame(['countries' => ['ES'], 'asns' => [1], 'deviceType' => 'MOBILE'], $this->filterOf('blocked', $all));
     }
+
+    public function testOriginTimesAreNullWithoutAnsweredAttemptsAndRoundedToTwoDecimals(): void
+    {
+        $servers = '{"data":{"cdnOriginServers":['
+            . '{"server":"a","originRequests":1,"answered":1,"failed":0,"status4xx":0,"status5xx":0,"bytesRead":5,"p50Ms":12.3456,"p95Ms":20.001,"totalP95Ms":30.999,"lastSeenMs":1796118072345},'
+            . '{"server":"b","originRequests":2,"answered":0,"failed":2,"status4xx":0,"status5xx":0,"bytesRead":0,"p50Ms":0,"p95Ms":0,"totalP95Ms":0,"lastSeenMs":0}]}}';
+        $series = '{"data":{"cdnOriginSeries":[{"ts":1796118000,"originRequests":2,"answered":0,"failed":2,"status5xx":0,"p50Ms":0,"p95Ms":0,"p99Ms":0}]}}';
+        $client = $this->client([new Response(200, [], $servers), new Response(200, [], $series)]);
+
+        $out = json_decode($client->cdn()->getMetrics('z1', 'origin-servers'), true)['data'];
+        $this->assertSame(12.35, $out[0]['response_time_p50_ms']);
+        $this->assertSame(31.0, $out[0]['total_time_p95_ms']);
+        $this->assertSame('2026-12-01T09:41:12Z', $out[0]['last_seen']);
+        $this->assertSame(33.3, $out[0]['share_pct']);
+        $this->assertSame(66.7, $out[1]['share_pct']);
+        $this->assertNull($out[1]['response_time_p50_ms']);
+        $this->assertNull($out[1]['response_time_p95_ms']);
+        $this->assertNull($out[1]['total_time_p95_ms']);
+        $this->assertNull($out[1]['last_seen']);
+
+        $out = json_decode($client->cdn()->getMetrics('z1', 'origin-timeseries'), true)['data'];
+        $this->assertNull($out[0]['response_time_p50_ms']);
+        $this->assertNull($out[0]['response_time_p99_ms']);
+    }
+
+    public function testOriginSummaryTimesAreNullWithoutAnsweredAttempts(): void
+    {
+        $origin = '{"data":{"cdnOriginSummary":{"originRequests":3,"answered":0,"failed":3,"status2xx":0,"status3xx":0,"status4xx":0,"status5xx":0,'
+            . '"bytesRead":0,"p50Ms":0,"p95Ms":0,"p99Ms":0,"totalP95Ms":0,"edgeIncluded":false,"edgeRequests":0,"edgeBytes":0}}}';
+        $client = $this->client([new Response(200, [], $origin)]);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'origin'), true);
+        foreach (['response_time_p50_ms', 'response_time_p95_ms', 'response_time_p99_ms', 'total_time_p95_ms'] as $key) {
+            $this->assertNull($out[$key], $key);
+        }
+    }
 }
