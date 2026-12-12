@@ -1073,7 +1073,7 @@ final class RestShape
         $query = 'query KubernetesNodeMetrics($uuid: ID!, $range: TimeRange!) { kubernetesCluster(uuid: $uuid) { nodes { name '
             . 'allocatable { cpuM } '
             . "metrics(range: \$range) { start end step {$series} } "
-            . "vps { metrics(range: \$range) { {$series} } } } } }";
+            . "vps { metrics(range: \$range, metrics: [CPU_USAGE, DISK_READ, DISK_WRITE, NETWORK_RECEIVE, NETWORK_TRANSMIT, MEMORY_USAGE]) { {$series} } } } } }";
         $data = $client->graphql($query, ['uuid' => $clusterUUID, 'range' => self::timeRange($timeRange)]);
         if (empty($data['kubernetesCluster'])) {
             throw new APIError(404, 'Cluster not found');

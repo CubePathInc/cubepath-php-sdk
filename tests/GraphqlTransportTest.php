@@ -358,8 +358,8 @@ class GraphqlTransportTest extends TestCase
         $client = $this->client([new Response(200, [], '{"data":{"kubernetesCluster":{"nodes":[{"name":"a","allocatable":null,"metrics":{"start":1,"end":2,"step":3,"series":[]},"vps":null}]}}}')]);
         $client->kubernetes()->getNodeMetrics('c1', 'a');
         $query = json_decode((string) $this->history[0]['request']->getBody(), true)['query'];
-        $this->assertStringContainsString('vps { metrics(range: $range) {', $query);
-        $this->assertStringNotContainsString('CPU_USAGE', $query);
+        // All six, in the order of the REST VPS_METRICS, as the kubernetes-node-metrics fixture asks (not only CPU_USAGE).
+        $this->assertStringContainsString('vps { metrics(range: $range, metrics: [CPU_USAGE, DISK_READ, DISK_WRITE, NETWORK_RECEIVE, NETWORK_TRANSMIT, MEMORY_USAGE]) {', $query);
     }
 
     public function bucketDefaults(): array
