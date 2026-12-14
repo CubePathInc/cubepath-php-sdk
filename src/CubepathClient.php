@@ -28,7 +28,7 @@ use Cubepath\Services\SpotService;
 
 class CubepathClient
 {
-    const VERSION = '0.15.0';
+    const VERSION = '0.16.0';
     const DEFAULT_BASE_URL = 'https://api.cubepath.com';
     const DEFAULT_AI_GATEWAY_BASE_URL = 'https://ai-gateway.cubepath.com';
     const DEFAULT_TIMEOUT = 30;
