@@ -231,8 +231,48 @@ class CubepathClient
         return $this->requestRaw($method, $url, $options);
     }
 
+    /**
+     * Refuses request paths that could reach another endpoint: no leading "/", "." or ".."
+     * segments (also percent-encoded), or "#", backslash, whitespace and control characters
+     * (controls, '#' and backslash also percent-encoded). A query string after the first "?" is not checked.
+     *
+     * @throws \InvalidArgumentException
+     */
+    private function guardUrl(string $url): void
+    {
+        $path = null;
+        foreach ([$this->baseUrl, $this->aiGatewayBaseUrl] as $base) {
+            if (strncmp($url, $base, strlen($base)) === 0) {
+                $path = substr($url, strlen($base));
+                break;
+            }
+        }
+        if ($path === null) {
+            throw new \InvalidArgumentException("Invalid request URL '{$url}': it does not start with a configured base URL");
+        }
+
+        $pathPart = explode('?', $path, 2)[0];
+        if ($pathPart === '' || $pathPart[0] !== '/') {
+            throw new \InvalidArgumentException("Invalid request path '{$path}': must start with '/'");
+        }
+        foreach (explode('/', $pathPart) as $segment) {
+            $decoded = rawurldecode($segment);
+            if ($decoded === '.' || $decoded === '..') {
+                throw new \InvalidArgumentException("Invalid request path '{$path}': '.' and '..' segments are not allowed");
+            }
+        }
+        // Whitespace is refused only as typed; an encoded space (%20) is a legitimate id character.
+        if (
+            preg_match('/[#\\\\\s\x00-\x1f\x7f]/', $pathPart) === 1
+            || preg_match('/[#\\\\\x00-\x1f\x7f]/', rawurldecode($pathPart)) === 1
+        ) {
+            throw new \InvalidArgumentException("Invalid request path '{$path}': contains a forbidden character");
+        }
+    }
+
     private function request(string $method, string $url, array $options = []): array
     {
+        $this->guardUrl($url);
         $maxRetries = !empty($options['no_retry']) ? 0 : $this->maxRetries;
         unset($options['no_retry']);
         $options = $this->addHeaders($options);
@@ -283,6 +323,7 @@ class CubepathClient
 
     private function requestRaw(string $method, string $url, array $options = []): string
     {
+        $this->guardUrl($url);
         $options = $this->addHeaders($options);
         $lastException = null;
 
