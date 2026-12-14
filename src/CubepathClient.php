@@ -196,14 +196,16 @@ class CubepathClient
      * errors the first one that has a known code decides. The server answers RATE_LIMITED with HTTP
      * 200: it is retried after extensions.retryAfterMs, up to max_retries, unless the wait is over
      * 30 s; the APIError that is finally thrown carries the wait in getRetryAfter() (seconds). A
-     * request is never sent to a REST route instead.
+     * request is never sent to a REST route instead. $ignore(error, data) lets a caller drop the
+     * errors of fields it did not need; when every error is dropped the partial data is returned.
      *
-     * @param string $query
-     * @param array  $variables
+     * @param string        $query
+     * @param array         $variables
+     * @param callable|null $ignore function (array $error, array $data): bool
      * @return array
      * @throws APIError
      */
-    public function graphql(string $query, array $variables = []): array
+    public function graphql(string $query, array $variables = [], ?callable $ignore = null): array
     {
         $body = ['query' => $query];
         if (!empty($variables)) {
@@ -211,12 +213,19 @@ class CubepathClient
         }
         for ($attempt = 0; ; $attempt++) {
             $response = $this->post('/graphql', $body);
-            if (empty($response['errors'])) {
+            $errors = $response['errors'] ?? [];
+            if ($ignore !== null && !empty($errors)) {
+                $data = is_array($response['data'] ?? null) ? $response['data'] : [];
+                $errors = array_values(array_filter($errors, function ($error) use ($ignore, $data) {
+                    return !$ignore($error, $data);
+                }));
+            }
+            if (empty($errors)) {
                 return $response['data'] ?? [];
             }
 
-            $first = $response['errors'][0];
-            foreach ($response['errors'] as $error) {
+            $first = $errors[0];
+            foreach ($errors as $error) {
                 if (isset(self::STATUS_BY_GRAPHQL_CODE[$error['extensions']['code'] ?? ''])) {
                     $first = $error;
                     break;
@@ -232,7 +241,7 @@ class CubepathClient
             }
 
             $messages = [];
-            foreach ($response['errors'] as $error) {
+            foreach ($errors as $error) {
                 $messages[] = $error['message'] ?? 'GraphQL error';
             }
             $retryAfter = $waitMs !== null ? max(1, (int) ceil($waitMs / 1000)) : null;

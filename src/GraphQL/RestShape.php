@@ -733,13 +733,21 @@ final class RestShape
         });
     }
 
+    /**
+     * The four names the edge can give a rule: "r" + the first 8 or all 32 hex digits of its uuid,
+     * each with and without "_blk" (what the REST route matched rule_uuid against).
+     *
+     * @return string[]
+     */
+    public static function ruleMatcherNames(string $ruleUUID): array
+    {
+        $clean = strtolower(str_replace('-', '', $ruleUUID));
+        $bases = ['r' . substr($clean, 0, 8), 'r' . $clean];
+        return [$bases[0], $bases[1], $bases[0] . '_blk', $bases[1] . '_blk'];
+    }
+
     private static function securityFilter(array $params): array
     {
-        if (!empty($params['rule_uuid'])) {
-            throw new \InvalidArgumentException(
-                'rule_uuid is not available over GraphQL: the filter takes the matcher names of the rule, pass them as rule_names'
-            );
-        }
         $filter = [];
         if (!empty($params['action'])) {
             $filter['actions'] = [(string) $params['action']];
@@ -747,8 +755,15 @@ final class RestShape
         if (!empty($params['reason'])) {
             $filter['reason'] = (string) $params['reason'];
         }
+        $names = [];
+        if (!empty($params['rule_uuid'])) {
+            $names = self::ruleMatcherNames((string) $params['rule_uuid']);
+        }
         if (!empty($params['rule_names'])) {
-            $filter['ruleNames'] = array_values((array) $params['rule_names']);
+            $names = array_merge($names, array_map('strval', (array) $params['rule_names']));
+        }
+        if (!empty($names)) {
+            $filter['ruleNames'] = array_values(array_unique($names));
         }
         return $filter;
     }
@@ -1062,8 +1077,30 @@ final class RestShape
     }
 
     /**
+     * True for the refusal of the server of another node than $nodeName (a failed or suspended VPS
+     * is FORBIDDEN on KubernetesNode.vps): the query reads every node, the caller asked for one, and
+     * the REST route never looked at the other servers. The refusal of the node asked for is kept.
+     */
+    public static function otherNodeVpsRefusal(array $error, array $data, string $nodeName): bool
+    {
+        $path = $error['path'] ?? [];
+        if (($error['extensions']['code'] ?? '') !== 'FORBIDDEN' || !is_array($path) || count($path) !== 4) {
+            return false;
+        }
+        if ($path[0] !== 'kubernetesCluster' || $path[1] !== 'nodes' || !is_int($path[2]) || $path[3] !== 'vps') {
+            return false;
+        }
+        $node = $data['kubernetesCluster']['nodes'][$path[2]] ?? null;
+        return is_array($node) && ($node['name'] ?? null) !== $nodeName;
+    }
+
+    /**
      * Kubelet series are renamed in GraphQL: cpu_usage is a ratio of the allocatable CPU (REST
      * gave cpu_m, millicores), memory_usage is mem_bytes. The server series come with a vps_ prefix.
+     * The public schema has no way to ask for one node, so the query reads the series of every node
+     * and keeps the one asked for. The series budget of a request (24000 points) is charged per
+     * node, 1080 points for 1h and 2700 for 3h or more: with more than 8 nodes, 3h to 30d is refused
+     * with QUERY_TOO_COMPLEX (400) and 1h still answers; with more than 22 nodes every range is.
      *
      * @throws APIError
      */
@@ -1074,7 +1111,13 @@ final class RestShape
             . 'allocatable { cpuM } '
             . "metrics(range: \$range) { start end step {$series} } "
             . "vps { metrics(range: \$range, metrics: [CPU_USAGE, DISK_READ, DISK_WRITE, NETWORK_RECEIVE, NETWORK_TRANSMIT, MEMORY_USAGE]) { {$series} } } } } }";
-        $data = $client->graphql($query, ['uuid' => $clusterUUID, 'range' => self::timeRange($timeRange)]);
+        $data = $client->graphql(
+            $query,
+            ['uuid' => $clusterUUID, 'range' => self::timeRange($timeRange)],
+            function (array $error, array $data) use ($nodeName): bool {
+                return self::otherNodeVpsRefusal($error, $data, $nodeName);
+            }
+        );
         if (empty($data['kubernetesCluster'])) {
             throw new APIError(404, 'Cluster not found');
         }

@@ -109,23 +109,39 @@ class GraphqlTransportTest extends TestCase
         $this->assertSame(['zoneUuid' => 'z1', 'minutes' => 30, 'limit' => 2, 'minScore' => 0], $vars);
     }
 
-    public function testRuleUuidFilterIsRefusedBeforeAnyRequest(): void
+    public function testRuleUuidIsSentAsTheFourMatcherNamesOfTheEdge(): void
     {
-        $client = $this->client([]);
-        $this->expectException(\InvalidArgumentException::class);
-        try {
-            $client->cdn()->securityTimeline('z1', ['rule_uuid' => 'r1']);
-        } finally {
-            $this->assertCount(0, $this->history);
-        }
+        $client = $this->client([
+            new Response(200, [], '{"data":{"cdnSecurityTimeline":[]}}'),
+            new Response(200, [], '{"data":{"cdnSecurityTop":[]}}'),
+        ]);
+        $uuid = '0A1B2C3D-4E5F-4a6b-8c7d-9e0f1a2b3c4d';
+        $names = ['r0a1b2c3d', 'r0a1b2c3d4e5f4a6b8c7d9e0f1a2b3c4d', 'r0a1b2c3d_blk', 'r0a1b2c3d4e5f4a6b8c7d9e0f1a2b3c4d_blk'];
+        $client->cdn()->securityTimeline('z1', ['rule_uuid' => $uuid]);
+        $client->cdn()->securityAnalytics('z1', 'path', ['rule_uuid' => $uuid, 'action' => 'blocked']);
+        $first = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
+        $this->assertSame(['ruleNames' => $names], $first['filter']);
+        $second = json_decode((string) $this->history[1]['request']->getBody(), true)['variables'];
+        $this->assertSame(['actions' => ['blocked'], 'ruleNames' => $names], $second['filter']);
+    }
+
+    public function testRuleUuidAndRuleNamesTogetherMatchEither(): void
+    {
+        $client = $this->client([new Response(200, [], '{"data":{"cdnSecurityTimeline":[]}}')]);
+        $client->cdn()->securityTimeline('z1', ['rule_uuid' => '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', 'rule_names' => ['rffff0000', 'r0a1b2c3d']]);
+        $vars = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
+        $this->assertSame(
+            ['r0a1b2c3d', 'r0a1b2c3d4e5f4a6b8c7d9e0f1a2b3c4d', 'r0a1b2c3d_blk', 'r0a1b2c3d4e5f4a6b8c7d9e0f1a2b3c4d_blk', 'rffff0000'],
+            $vars['filter']['ruleNames']
+        );
     }
 
     public function testRuleNamesGoToTheFilter(): void
     {
         $client = $this->client([new Response(200, [], '{"data":{"cdnSecurityTimeline":[]}}')]);
-        $client->cdn()->securityTimeline('z1', ['rule_names' => ['block-bots'], 'reason' => 'firewall_rule']);
+        $client->cdn()->securityTimeline('z1', ['rule_names' => ['r0a1b2c3d_blk'], 'reason' => 'firewall_rule']);
         $vars = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
-        $this->assertEquals(['ruleNames' => ['block-bots'], 'reason' => 'firewall_rule'], $vars['filter']);
+        $this->assertEquals(['ruleNames' => ['r0a1b2c3d_blk'], 'reason' => 'firewall_rule'], $vars['filter']);
     }
 
     public function testCacheWithoutTrafficHasZeroRates(): void
@@ -360,6 +376,79 @@ class GraphqlTransportTest extends TestCase
         $query = json_decode((string) $this->history[0]['request']->getBody(), true)['query'];
         // All six, in the order of the REST VPS_METRICS, as the kubernetes-node-metrics fixture asks (not only CPU_USAGE).
         $this->assertStringContainsString('vps { metrics(range: $range, metrics: [CPU_USAGE, DISK_READ, DISK_WRITE, NETWORK_RECEIVE, NETWORK_TRANSMIT, MEMORY_USAGE]) {', $query);
+    }
+
+    private static function k8sNode(string $name, ?array $vps = null): array
+    {
+        return [
+            'name' => $name,
+            'allocatable' => ['cpuM' => 1000],
+            'metrics' => ['start' => 1, 'end' => 2, 'step' => 3, 'series' => [['name' => 'ready', 'unit' => 'RATIO', 'points' => [['ts' => 1, 'value' => 1]]]]],
+            'vps' => $vps,
+        ];
+    }
+
+    private static function vpsRefusal(int $index): array
+    {
+        return ['message' => 'This VPS is suspended', 'path' => ['kubernetesCluster', 'nodes', $index, 'vps'], 'extensions' => ['code' => 'FORBIDDEN']];
+    }
+
+    public function testARefusedServerOfAnotherNodeDoesNotFailTheNodeRead(): void
+    {
+        $vps = ['metrics' => ['series' => [['name' => 'cpu_usage', 'unit' => 'RATIO', 'points' => [['ts' => 1, 'value' => 0.5]]]]]];
+        $client = $this->client([new Response(200, [], json_encode([
+            'data' => ['kubernetesCluster' => ['nodes' => [self::k8sNode('a'), self::k8sNode('b', $vps)]]],
+            'errors' => [self::vpsRefusal(0)],
+        ]))]);
+        $out = $client->kubernetes()->getNodeMetrics('c1', 'b');
+        $this->assertEquals([[1, 1]], $out['metrics']['ready']);
+        $this->assertEquals([[1, 0.5]], $out['metrics']['vps_cpu_usage']);
+    }
+
+    public function testTheRefusalOfTheNodeAskedForAndOtherErrorsAreKept(): void
+    {
+        $data = ['kubernetesCluster' => ['nodes' => [self::k8sNode('a'), self::k8sNode('b')]]];
+        $down = ['message' => 'down', 'path' => ['kubernetesCluster', 'nodes', 0, 'metrics'], 'extensions' => ['code' => 'METRICS_UNAVAILABLE']];
+        $client = $this->client([
+            new Response(200, [], json_encode(['data' => $data, 'errors' => [self::vpsRefusal(0)]])),
+            new Response(200, [], json_encode(['data' => $data, 'errors' => [self::vpsRefusal(0), $down]])),
+        ]);
+        try {
+            $client->kubernetes()->getNodeMetrics('c1', 'a');
+            $this->fail('Expected APIError');
+        } catch (APIError $e) {
+            $this->assertSame(403, $e->getStatusCode());
+        }
+        try {
+            $client->kubernetes()->getNodeMetrics('c1', 'b');
+            $this->fail('Expected APIError');
+        } catch (APIError $e) {
+            $this->assertSame(503, $e->getStatusCode());
+        }
+    }
+
+    public function testNodeMetricsOf30dOnAClusterOf9NodesIsA400QueryTooComplex(): void
+    {
+        // The budget is 24000 points and a node costs 2700 for 3h or more: the ninth node goes over and the
+        // null bubbles up to the cluster.
+        $client = $this->client([new Response(200, [], json_encode([
+            'data' => ['kubernetesCluster' => null],
+            'errors' => [[
+                'message' => 'Query exceeds the metrics budget of 200 series-equivalents per request; ask for fewer resources, fewer metrics or a shorter range.',
+                'path' => ['kubernetesCluster', 'nodes', 8, 'vps', 'metrics'],
+                'extensions' => ['code' => 'QUERY_TOO_COMPLEX'],
+            ]],
+        ]))]);
+        try {
+            $client->kubernetes()->getNodeMetrics('c1', 'worker-1', '30d');
+            $this->fail('Expected APIError');
+        } catch (APIError $e) {
+            $this->assertSame(400, $e->getStatusCode());
+            $this->assertStringContainsString('shorter range', $e->getMessage());
+        }
+        $this->assertCount(1, $this->history);
+        $vars = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
+        $this->assertSame(['uuid' => 'c1', 'range' => 'D30'], $vars);
     }
 
     public function bucketDefaults(): array

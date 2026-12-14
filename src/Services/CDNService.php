@@ -277,7 +277,8 @@ class CDNService
      *     @type int    $minutes   1 to 43200 (default 60)
      *     @type string $action    One of SECURITY_ANALYTICS_ACTIONS
      *     @type string $reason    Only this block reason
-     *     @type string[] $rule_names Only the events of the rules with these matcher names (rule_uuid is not available)
+     *     @type string $rule_uuid Only the events of this rule (sent as the four matcher names the edge writes for it)
+     *     @type string[] $rule_names Only the events of these matcher names of the edge (r + 8 or 32 hex digits, maybe _blk); with rule_uuid, either one
      *     @type int    $limit     1 to 100 (default 20)
      * }
      * @return array {zone_uuid, period_minutes, by,
@@ -297,7 +298,8 @@ class CDNService
      *     @type int    $bucket    Width of each point in seconds, 60 to 86400 (default 300, or the smallest width that keeps the window within 1500 points)
      *     @type string $action    One of SECURITY_ANALYTICS_ACTIONS
      *     @type string $reason    Only this block reason
-     *     @type string[] $rule_names Only the events of the rules with these matcher names (rule_uuid is not available)
+     *     @type string $rule_uuid Only the events of this rule (sent as the four matcher names the edge writes for it)
+     *     @type string[] $rule_names Only the events of these matcher names of the edge (r + 8 or 32 hex digits, maybe _blk); with rule_uuid, either one
      * }
      * @return array List of {ts, blocked, challenged, monitored, rate_limited}
      */
