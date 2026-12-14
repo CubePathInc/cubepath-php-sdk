@@ -263,7 +263,27 @@ $task = $client->baremetal()->deploy($projectId, [
     'password' => 'secure-password',
     'ssh_key_ids' => [12],
     'os_name' => 'debian-12',
+    'billing_period' => 'quarterly', // monthly (default), quarterly, semiannually, yearly
 ]);
+
+// Pay by bank transfer: nothing is charged, an unpaid invoice due in 3 days is created and the
+// server is delivered once the transfer is received. Idempotency-Key is sent for you (a random
+// UUID, or pass your own as the third argument); a retry with the same key returns the same order.
+$order = $client->baremetal()->deploy($projectId, [
+    'model_name' => 'c1.metal.plus',
+    'location_name' => 'us-hou-1',
+    'hostname' => 'db-primary',
+    'password' => 'secure-password',
+    'billing_period' => 'yearly',
+    'payment_method' => 'bank_transfer',
+], 'order-2026-0001');
+// $order['status'] === 'awaiting_payment'; also invoice_number, due_date, total, currency,
+// bank_info (may be null), task_id, period_months, setup_fee, period_price, monthly_price, ...
+
+// Prices per billing period: each model has prices[] of {period, months, price, setup_fee,
+// monthly_equivalent, discount_percent}. price is the total of the whole period. A period is
+// sold only if its row exists. discount_value / discount_type are deprecated (0.0 / "fixed").
+$models = $client->baremetal()->models();
 
 // Power actions
 $client->baremetal()->power($baremetalId, 'reboot');

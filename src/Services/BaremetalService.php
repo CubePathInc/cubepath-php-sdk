@@ -18,8 +18,16 @@ class BaremetalService
     /**
      * Deploy a new baremetal server.
      *
-     * @param int   $projectId
-     * @param array $params {
+     * With payment_method "bank_transfer" nothing is charged: the API creates an unpaid invoice
+     * and answers status "awaiting_payment" (invoice_number, due_date, total, currency, bank_info,
+     * task_id, hostname, model, location, billing_period, period_months, setup_fee, period_price,
+     * monthly_price, addons_period, addons_setup). The server is delivered once the transfer is
+     * received. The Idempotency-Key header is mandatory for bank transfer: the given key is used,
+     * otherwise a random UUID is generated for the call. A retry with the same key returns the
+     * same order.
+     *
+     * @param int         $projectId
+     * @param array       $params {
      *     @type string $model_name      Server model name
      *     @type string $location_name   Location
      *     @type string $hostname        Hostname
@@ -30,12 +38,35 @@ class BaremetalService
      *     @type string $os_name         OS name (optional)
      *     @type string $disk_layout_name Disk layout (optional)
      *     @type int    $network_id      Private network to attach (optional)
+     *     @type string $billing_period  "monthly" (default), "quarterly", "semiannually" or "yearly":
+     *                                   months paid up front, renewed at the same period (optional)
+     *     @type string $payment_method  "card" (default) or "bank_transfer" (optional)
+     *     @type string $idempotency_key Same as the $idempotencyKey argument; sent as the
+     *                                   Idempotency-Key header, not in the body (optional)
      * }
-     * @return array Task response
+     * @param string|null $idempotencyKey Idempotency-Key header (optional; generated for bank transfer)
+     * @return array Task response, or the bank transfer order (status "awaiting_payment")
      */
-    public function deploy(int $projectId, array $params): array
+    public function deploy(int $projectId, array $params, ?string $idempotencyKey = null): array
     {
-        return $this->client->post("/baremetal/deploy/{$projectId}", $params);
+        $key = $idempotencyKey ?? $params['idempotency_key'] ?? null;
+        unset($params['idempotency_key']);
+
+        if (($params['payment_method'] ?? null) === 'bank_transfer' && ($key === null || $key === '')) {
+            $key = self::uuid4();
+        }
+
+        $headers = ($key !== null && $key !== '') ? ['Idempotency-Key' => $key] : [];
+
+        return $this->client->post("/baremetal/deploy/{$projectId}", $params, $headers);
+    }
+
+    private static function uuid4(): string
+    {
+        $b = random_bytes(16);
+        $b[6] = chr((ord($b[6]) & 0x0f) | 0x40);
+        $b[8] = chr((ord($b[8]) & 0x3f) | 0x80);
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4));
     }
 
     /**
@@ -85,6 +116,12 @@ class BaremetalService
 
     /**
      * List the server models available to deploy, per location.
+     *
+     * Every model carries "prices": a list of {period, months, price, setup_fee,
+     * monthly_equivalent, discount_percent}, period being monthly, quarterly, semiannually or
+     * yearly. "price" is the USD total of the whole period; a period is sold only if its row
+     * exists. "price" and "setup" are the monthly row. "discount_value" and "discount_type" are
+     * deprecated: always 0.0 and "fixed", they mean nothing and must not be used to compute prices.
      *
      * @return array Contains locations[]
      */

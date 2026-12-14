@@ -28,7 +28,7 @@ use Cubepath\Services\SpotService;
 
 class CubepathClient
 {
-    const VERSION = '0.16.0';
+    const VERSION = '0.17.0';
     const DEFAULT_BASE_URL = 'https://api.cubepath.com';
     const DEFAULT_AI_GATEWAY_BASE_URL = 'https://ai-gateway.cubepath.com';
     const DEFAULT_TIMEOUT = 30;
@@ -119,9 +119,15 @@ class CubepathClient
         return $this->request('GET', $this->baseUrl . $path, $options);
     }
 
-    public function post(string $path, ?array $body = null): array
+    /**
+     * @param array<string,string> $headers Extra request headers (optional)
+     */
+    public function post(string $path, ?array $body = null, array $headers = []): array
     {
         $options = [];
+        if (!empty($headers)) {
+            $options['headers'] = $headers;
+        }
         if ($body !== null) {
             $options['json'] = $body;
         }
