@@ -600,42 +600,80 @@ class GraphqlTransportTest extends TestCase
         $this->assertSame($expected, $vars['bucketSeconds']);
     }
 
-    public function testSecurityRankingByReasonResolvesTheLabels(): void
+    /** The document and variables of the one GraphQL request of the test. */
+    private function onlyGraphqlRequest(): array
     {
-        $top = '{"data":{"cdnSecurityTop":['
-            . '{"key":"rep_firehol","label":"rep_firehol","events":3,"blocked":3,"challenged":0,"monitored":0,"rateLimited":0},'
-            . '{"key":"blocked_ip","label":"blocked_ip","events":1,"blocked":1,"challenged":0,"monitored":0,"rateLimited":0}]}}';
+        $this->assertCount(1, $this->history);
+        $request = $this->history[0]['request'];
+        $this->assertSame('/graphql', $request->getUri()->getPath());
+        return json_decode((string) $request->getBody(), true);
+    }
+
+    private static function topRow(string $key, string $label, string $displayLabel, ?array $rule = null): array
+    {
+        $row = ['key' => $key, 'label' => $label, 'displayLabel' => $displayLabel];
+        if ($rule !== null) {
+            $row['resolvedRule'] = array_combine(['kind', 'uuid', 'name', 'type'], $rule);
+        }
+        return $row + ['events' => 1, 'blocked' => 1, 'challenged' => 0, 'monitored' => 0, 'rateLimited' => 0];
+    }
+
+    public function testSecurityRankingByReasonTakesTheLabelTheServerResolved(): void
+    {
+        $top = json_encode(['data' => ['cdnSecurityTop' => [
+            self::topRow('rep_firehol', 'rep_firehol', 'Listed by FireHOL level1'),
+            self::topRow('blocked_ip', 'blocked_ip', 'blocked_ip'),
+        ]]]);
         $client = $this->client([new Response(200, [], $top)]);
         $out = $client->cdn()->securityAnalytics('z1', 'reason');
-        $this->assertSame('Listed by FireHOL level1', $out['data'][0]['label']);
-        $this->assertSame('blocked_ip', $out['data'][1]['label']);
-        $this->assertCount(1, $this->history);
+        $this->assertSame(['Listed by FireHOL level1', 'blocked_ip'], array_column($out['data'], 'label'));
+        $this->assertSame(['rep_firehol', 'blocked_ip'], array_column($out['data'], 'key'));
+
+        $body = $this->onlyGraphqlRequest();
+        $this->assertStringStartsWith('query CdnSecurityAnalytics(', $body['query']);
+        $this->assertStringContainsString('{ key label displayLabel events blocked challenged monitored rateLimited }', $body['query']);
+        $this->assertStringNotContainsString('resolvedRule', $body['query']);
     }
 
-    public function testSecurityRankingByRuleResolvesTheRuleName(): void
+    public function testSecurityRankingByRuleTakesTheRuleNameTheServerResolved(): void
     {
-        $top = '{"data":{"cdnSecurityTop":['
-            . '{"key":"r3f0c9b1e","label":"r3f0c9b1e","events":5,"blocked":5,"challenged":0,"monitored":0,"rateLimited":0},'
-            . '{"key":"r3f0c9b1e5a6d4c7e9f210a1b2c3d4e5f_blk","label":"x","events":4,"blocked":4,"challenged":0,"monitored":0,"rateLimited":0},'
-            . '{"key":"raaaaaaaa","label":"raaaaaaaa","events":2,"blocked":2,"challenged":0,"monitored":0,"rateLimited":0},'
-            . '{"key":"rbbbbbbbb","label":"rbbbbbbbb","events":1,"blocked":1,"challenged":0,"monitored":0,"rateLimited":0},'
-            . '{"key":"unknown","label":"unknown","events":1,"blocked":1,"challenged":0,"monitored":0,"rateLimited":0}]}}';
-        $rules = '[{"uuid":"3f0c9b1e-5a6d-4c7e-9f21-0a1b2c3d4e5f","name":"block-bots"},'
-            . '{"uuid":"aaaaaaaa-0000-0000-0000-000000000001","name":"one"},{"uuid":"aaaaaaaa-0000-0000-0000-000000000002","name":"two"}]';
-        $waf = '[{"uuid":"bbbbbbbb-0000-0000-0000-000000000001","name":"waf-one"}]';
-        $client = $this->client([new Response(200, [], $top), new Response(200, [], $rules), new Response(200, [], $waf)]);
+        // A rule of the zone by its short and its full matcher, a protection of the platform, a
+        // prefix two rules share and a rule deleted since (no name: the key), the managed WAF.
+        $customer = ['customer', '3f0c9b1e-5a6d-4c7e-9f21-0a1b2c3d4e5f', 'block-bots', 'firewall_ua'];
+        $unknown = ['unknown', null, null, null];
+        $top = json_encode(['data' => ['cdnSecurityTop' => [
+            self::topRow('r3f0c9b1e', 'r3f0c9b1e', 'block-bots', $customer),
+            self::topRow('r3f0c9b1e5a6d4c7e9f210a1b2c3d4e5f_blk', 'r3f0c9b1e5a6d4c7e9f210a1b2c3d4e5f_blk', 'block-bots', $customer),
+            self::topRow('bf_js', 'bf_js', 'Bot protection: browser signals', ['system', null, 'Bot protection: browser signals', null]),
+            self::topRow('raaaaaaaa', 'raaaaaaaa', 'raaaaaaaa', $unknown),
+            self::topRow('r0b0c0d0e_blk', 'r0b0c0d0e_blk', 'r0b0c0d0e_blk', $unknown),
+            self::topRow('waf', 'waf', 'waf', ['system', null, null, null]),
+        ]]]);
+        $client = $this->client([new Response(200, [], $top)]);
 
-        $out = $client->cdn()->securityAnalytics('z1', 'rule');
-        $labels = array_column($out['data'], 'label');
-        // Two rules share the short matcher aaaaaaaa: no guess; the key is not a matcher: the label stays.
-        $this->assertSame(['block-bots', 'block-bots', 'raaaaaaaa', 'waf-one', 'unknown'], $labels);
+        $out = $client->cdn()->securityAnalytics('z1', 'rule', ['minutes' => 30]);
+        $this->assertSame(
+            ['block-bots', 'block-bots', 'Bot protection: browser signals', 'raaaaaaaa', 'r0b0c0d0e_blk', 'waf'],
+            array_column($out['data'], 'label')
+        );
+        // The rule is not part of the output, as REST gave only the label.
+        $this->assertSame(['key', 'label', 'events', 'blocked', 'challenged', 'monitored', 'rate_limited'], array_keys($out['data'][0]));
+
+        // One request: no read of /rules or /waf-rules.
+        $body = $this->onlyGraphqlRequest();
+        $this->assertStringStartsWith('query CdnSecurityAnalyticsByRule(', $body['query']);
+        $this->assertStringContainsString('{ key label displayLabel resolvedRule { kind uuid name type } events blocked challenged monitored rateLimited }', $body['query']);
+        $this->assertSame('RULE', $body['variables']['by']);
     }
 
-    public function testSecurityRankingByCountryReadsNoRules(): void
+    public function testSecurityRankingByAsnKeepsTheOrganization(): void
     {
-        $client = $this->client([new Response(200, [], '{"data":{"cdnSecurityTop":[]}}')]);
-        $client->cdn()->securityAnalytics('z1', 'country');
-        $this->assertCount(1, $this->history);
+        $top = json_encode(['data' => ['cdnSecurityTop' => [self::topRow('64496', 'Example Networks', 'Example Networks')]]]);
+        $client = $this->client([new Response(200, [], $top)]);
+        $out = $client->cdn()->securityAnalytics('z1', 'asn');
+        $this->assertSame('Example Networks', $out['data'][0]['label']);
+        $body = $this->onlyGraphqlRequest();
+        $this->assertStringNotContainsString('resolvedRule', $body['query']);
     }
 
     private static function gqlError(array ...$errors): Response

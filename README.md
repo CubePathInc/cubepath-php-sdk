@@ -568,7 +568,8 @@ $client->cdn()->createWAFRule($zone['uuid'], [
 // A bypass rule can skip "bot_protection" and "reputation". Rate limits count "by" ip, ip_path, net, asn,
 // country, ja4, header, cookie or query, and match_conditions accept ['ja4' => ['t13d1516h2_8daaf6152771_02713d6af862']].
 
-// Security events ranked by reason, rule, ip, asn, country, path, user_agent, pop or ja4
+// Security events ranked by reason, rule, ip, asn, country, path, user_agent, pop or ja4. Each row has the
+// key and a readable label: by rule the name of the rule ("Block scanners", "Bot protection: browser signals")
 $top = $client->cdn()->securityAnalytics($zone['uuid'], 'reason', ['minutes' => 1440, 'action' => 'monitored']);
 $timeline = $client->cdn()->securityTimeline($zone['uuid'], ['minutes' => 60]);
 $ja4 = $client->cdn()->topJa4($zone['uuid'], ['minutes' => 60, 'limit' => 10]);
@@ -1186,6 +1187,8 @@ These methods read through the public GraphQL API (`POST /graphql`) instead of t
 
 The figures the REST routes worked out from the counters (the cache hit rates, the origin error rate, share and offload, the latency percentiles, the DDoS rates per second) are worked out the same way here and rounded as REST rounded them: on the exact value, an exact half to the even digit (`0.485` is `0.48` and `3.125` is `3.12`, where PHP's `round()` gives `0.49` and `3.13`). The cache metrics count only `HIT` and `MISS`, as REST did: the other statuses of the edge (`''`, `ALWAYS-ONLINE`, `CLUSTER`) are neither.
 
+The `label` of each row of `securityAnalytics()` is the one the REST route gave, and the server works it out (`displayLabel` of `cdnSecurityTop`), so every ranking is one request: by `rule` the name of the rule of the zone the key stands for (WAF rules included, also when the rule is disabled) or of the protection of the platform (`bf_js` is `Bot protection: browser signals`, `attack_live` is `Under attack`), by `reason` the sentence of the four reasons that have one (`rep_firehol`, `bot_js_score`, `bot_ja4_mismatch`, `bot_no_score`), and otherwise the label of the dimension (the organization for `asn`). A key with no name keeps the key: a rule deleted since, the short matcher two rules share, `allow_methods`, `waf`. A rule name is text the customer wrote.
+
 A GraphQL error is thrown as an `APIError` with the status its `extensions.code` stands for: `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `RATE_LIMITED` 429, `BAD_USER_INPUT` and `QUERY_TOO_COMPLEX` 400, `METRICS_UNAVAILABLE` 503, `INTERNAL_ERROR` 500, and anything else (or no code, as for a rejected query) 400. With several errors the first one with a known code decides. The server sends `RATE_LIMITED` with HTTP 200 and `extensions.retryAfterMs`: the call waits that long and tries again up to `max_retries` times (not when the wait is over 30 s), and the `APIError` that is finally thrown has the wait, in seconds, in `getRetryAfter()`. A request is never repeated against the REST route.
 
 What GraphQL does not return, and so the methods do not either (or only partly):
@@ -1194,7 +1197,6 @@ What GraphQL does not return, and so the methods do not either (or only partly):
 - `getMetrics('origin-servers')`: `origin_uuid`, `origin_name`, `enabled`, `is_backup`, `priority`, `weight` and the `health_*` fields are always `null` (REST joined them from the origin list; use `cdn()->listOrigins()`).
 - `getMetrics('origin')`: `edge_requests`, `edge_bytes_sent` and both offload percentages are `null` when the window is longer than 1440 minutes, as before.
 - `securityAnalytics()`: `domain`, `retention_days` and `visitor_data_visible`.
-- `securityAnalytics()`: the label of `by=reason` is the sentence of the four reasons that have one (the key otherwise), and the label of `by=rule` is the name of the rule of the zone. The names come from two extra REST reads (`/cdn/zones/{uuid}/rules` and `/waf-rules`); a matcher that no rule has, or that two rules share in its short form, keeps the label GraphQL gave. Other rankings send one request.
 - `securityAnalytics()` and `securityTimeline()`: `rule_uuid` is sent as the four matcher names the edge writes for the rule (`r` + the first 8 or all 32 hex digits of the uuid, each with and without `_blk`). An unknown `rule_uuid` is no longer a 404, it matches nothing. `rule_names` (a list of matcher names) is an extra filter; with both, an event of either matches.
 - `managedDatabases()->getMetrics()`: the range is one of `1h 3h 6h 12h 24h 3d 7d 30d` (the REST route took any `<n>h` or `<n>d`; another value is a 400 from the server); an unknown metric name is a 400; with the metrics store down it is a 503 where REST answered empty series; the answer now carries `step`.
 - `getMetrics()`: filters other than the ones of the CDN analytics are ignored by the origin metrics, which have no visitor dimension.

@@ -13,7 +13,8 @@ use PHPUnit\Framework\TestCase;
 /**
  * The REST answers of tests/fixtures/live, captured on the live API: given the GraphQL answer of
  * the same call, the SDK must give the REST answer back, the same values with the same types and
- * in the same order, minus what GraphQL does not return (domain, from, to).
+ * in the same order, minus what GraphQL does not return (domain, from, to, and for the security
+ * ranking retention_days and visitor_data_visible).
  */
 class LiveParityTest extends TestCase
 {
@@ -58,21 +59,29 @@ class LiveParityTest extends TestCase
         $answer = (string) file_get_contents(self::DIR . "/{$id}/graphql.response.json");
 
         $this->assertSame('GET', $request['method']);
-        $this->assertSame(1, preg_match('#^/cdn/zones/([^/]+)/metrics/(.+)$#', $request['path'], $m));
+        $this->assertSame(1, preg_match('#^/cdn/zones/([^/]+)/(?:metrics/(.+)|security-analytics)$#', $request['path'], $m));
         $query = $request['query'];
 
         $client = $this->client($answer);
-        $actual = json_decode($client->cdn()->getMetrics($m[1], $m[2], $query), true);
+        if (isset($m[2])) {
+            $actual = json_decode($client->cdn()->getMetrics($m[1], $m[2], $query), true);
+        } else {
+            $actual = $client->cdn()->securityAnalytics($m[1], $query['by'], $query);
+        }
 
-        // The same window was asked for.
+        // One request, for the same window.
+        $this->assertCount(1, $this->history);
         $variables = json_decode((string) $this->history[0]['request']->getBody(), true)['variables'];
         $this->assertSame($m[1], $variables['zoneUuid']);
         $this->assertSame($query['minutes'], $variables['minutes']);
         if (isset($query['interval_seconds'])) {
             $this->assertSame($query['interval_seconds'], $variables['intervalSeconds']);
         }
+        if (isset($query['by'])) {
+            $this->assertSame(strtoupper($query['by']), $variables['by']);
+        }
 
-        unset($rest['domain'], $rest['from'], $rest['to']);
+        unset($rest['domain'], $rest['from'], $rest['to'], $rest['retention_days'], $rest['visitor_data_visible']);
         $this->assertSame($rest, $actual, "output of {$id}");
     }
 }

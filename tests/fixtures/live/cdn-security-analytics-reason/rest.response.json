@@ -1,0 +1,91 @@
+{
+  "zone_uuid": "3f0c9b1e-5a6d-4c7e-9f21-0a1b2c3d4e5f",
+  "domain": "www.shop.example",
+  "period_minutes": 10080,
+  "by": "reason",
+  "retention_days": 30,
+  "visitor_data_visible": true,
+  "data": [
+    {
+      "key": "bot_js_score",
+      "label": "Browser signals scored low",
+      "events": 6171,
+      "blocked": 38,
+      "challenged": 0,
+      "monitored": 6133,
+      "rate_limited": 0
+    },
+    {
+      "key": "bot_tool_ua",
+      "label": "bot_tool_ua",
+      "events": 396,
+      "blocked": 26,
+      "challenged": 0,
+      "monitored": 370,
+      "rate_limited": 0
+    },
+    {
+      "key": "bot_no_score",
+      "label": "No browser signals after several pages",
+      "events": 310,
+      "blocked": 0,
+      "challenged": 0,
+      "monitored": 310,
+      "rate_limited": 0
+    },
+    {
+      "key": "bot_no_client_hints",
+      "label": "bot_no_client_hints",
+      "events": 79,
+      "blocked": 9,
+      "challenged": 0,
+      "monitored": 70,
+      "rate_limited": 0
+    },
+    {
+      "key": "js_challenge",
+      "label": "js_challenge",
+      "events": 23,
+      "blocked": 0,
+      "challenged": 23,
+      "monitored": 0,
+      "rate_limited": 0
+    },
+    {
+      "key": "bot_no_accept_language",
+      "label": "bot_no_accept_language",
+      "events": 20,
+      "blocked": 20,
+      "challenged": 0,
+      "monitored": 0,
+      "rate_limited": 0
+    },
+    {
+      "key": "bot_fake_crawler",
+      "label": "bot_fake_crawler",
+      "events": 5,
+      "blocked": 3,
+      "challenged": 0,
+      "monitored": 2,
+      "rate_limited": 0
+    },
+    {
+      "key": "bot_ja4_mismatch",
+      "label": "Browser fingerprint does not match its User-Agent",
+      "events": 3,
+      "blocked": 0,
+      "challenged": 0,
+      "monitored": 3,
+      "rate_limited": 0
+    },
+    {
+      "key": "invalid_method",
+      "label": "invalid_method",
+      "events": 3,
+      "blocked": 3,
+      "challenged": 0,
+      "monitored": 0,
+      "rate_limited": 0
+    }
+  ]
+}

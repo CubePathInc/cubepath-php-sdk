@@ -26,6 +26,7 @@ class RestShapeContractTest extends TestCase
     private const OMITTED = [
         'cdn-metrics-summary' => ['domain'],
         'cdn-security-analytics' => ['domain', 'retention_days', 'visitor_data_visible'],
+        'cdn-security-analytics-rule' => ['domain', 'retention_days', 'visitor_data_visible'],
         'cdn-security-timeline' => [],
         'ddos-traffic-capture' => [],
         'ddos-traffic-stats' => [],
@@ -112,6 +113,10 @@ class RestShapeContractTest extends TestCase
         $client = $this->client($sent);
         $actual = $this->call($client, $id, $request);
 
+        // Exactly the requests answered above: no other read (the security ranking by rule names
+        // its rules from displayLabel, with no read of the rules of the zone).
+        $this->assertCount(count($sent), $this->history, "requests of {$id}");
+
         // One GraphQL POST with the query and variables of the fixture, token and client headers.
         $graphql = $this->history[0]['request'];
         $this->assertSame('POST', $graphql->getMethod());
@@ -148,6 +153,7 @@ class RestShapeContractTest extends TestCase
         }
         switch ($id) {
             case 'cdn-security-analytics':
+            case 'cdn-security-analytics-rule':
                 preg_match('#/cdn/zones/([^/]+)/#', $path, $m);
                 return $client->cdn()->securityAnalytics($m[1], $query['by'], $query);
             case 'cdn-security-timeline':

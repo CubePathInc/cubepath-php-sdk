@@ -283,6 +283,9 @@ class CDNService
      * }
      * @return array {zone_uuid, period_minutes, by,
      *               data: [{key, label, events, blocked, challenged, monitored, rate_limited}]}
+     *               label is the readable name the server resolved: by rule the name of the rule
+     *               of the zone or of the protection of the platform, by reason the sentence of
+     *               the reason, the key when it has none (the organization for asn)
      *               (read through GraphQL: no domain, retention_days or visitor_data_visible)
      */
     public function securityAnalytics(string $zoneUUID, string $by, ?array $params = null): array
