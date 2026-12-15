@@ -1,0 +1,270 @@
+{
+  "data": {
+    "cdnCache": [
+      {
+        "ts": 1796817600,
+        "cacheStatus": "HIT",
+        "requests": 1,
+        "bytes": 550
+      },
+      {
+        "ts": 1796817600,
+        "cacheStatus": "",
+        "requests": 35,
+        "bytes": 271638
+      },
+      {
+        "ts": 1796817600,
+        "cacheStatus": "MISS",
+        "requests": 16,
+        "bytes": 28667
+      },
+      {
+        "ts": 1796911200,
+        "cacheStatus": "",
+        "requests": 7,
+        "bytes": 56003
+      },
+      {
+        "ts": 1796911200,
+        "cacheStatus": "MISS",
+        "requests": 10,
+        "bytes": 20790
+      },
+      {
+        "ts": 1796925600,
+        "cacheStatus": "",
+        "requests": 5,
+        "bytes": 44682
+      },
+      {
+        "ts": 1796925600,
+        "cacheStatus": "MISS",
+        "requests": 21,
+        "bytes": 34944
+      },
+      {
+        "ts": 1796929200,
+        "cacheStatus": "HIT",
+        "requests": 20,
+        "bytes": 11000
+      },
+      {
+        "ts": 1796929200,
+        "cacheStatus": "MISS",
+        "requests": 84,
+        "bytes": 114175
+      },
+      {
+        "ts": 1796929200,
+        "cacheStatus": "",
+        "requests": 8,
+        "bytes": 89010
+      },
+      {
+        "ts": 1796932800,
+        "cacheStatus": "MISS",
+        "requests": 17,
+        "bytes": 21084
+      },
+      {
+        "ts": 1796936400,
+        "cacheStatus": "ALWAYS-ONLINE",
+        "requests": 5,
+        "bytes": 4827
+      },
+      {
+        "ts": 1796936400,
+        "cacheStatus": "",
+        "requests": 6,
+        "bytes": 59283
+      },
+      {
+        "ts": 1796936400,
+        "cacheStatus": "MISS",
+        "requests": 25,
+        "bytes": 42384
+      },
+      {
+        "ts": 1796943600,
+        "cacheStatus": "MISS",
+        "requests": 56,
+        "bytes": 295365
+      },
+      {
+        "ts": 1796943600,
+        "cacheStatus": "HIT",
+        "requests": 7,
+        "bytes": 3850
+      },
+      {
+        "ts": 1796943600,
+        "cacheStatus": "",
+        "requests": 2,
+        "bytes": 568
+      },
+      {
+        "ts": 1796943600,
+        "cacheStatus": "CLUSTER",
+        "requests": 1,
+        "bytes": 75
+      },
+      {
+        "ts": 1796943600,
+        "cacheStatus": "ALWAYS-ONLINE",
+        "requests": 16,
+        "bytes": 17382
+      },
+      {
+        "ts": 1796976000,
+        "cacheStatus": "CLUSTER",
+        "requests": 1,
+        "bytes": 75
+      },
+      {
+        "ts": 1796976000,
+        "cacheStatus": "MISS",
+        "requests": 1787,
+        "bytes": 1689451
+      },
+      {
+        "ts": 1796976000,
+        "cacheStatus": "HIT",
+        "requests": 700,
+        "bytes": 385000
+      },
+      {
+        "ts": 1796979600,
+        "cacheStatus": "MISS",
+        "requests": 4590,
+        "bytes": 4341696
+      },
+      {
+        "ts": 1796979600,
+        "cacheStatus": "CLUSTER",
+        "requests": 1,
+        "bytes": 75
+      },
+      {
+        "ts": 1796979600,
+        "cacheStatus": "HIT",
+        "requests": 1887,
+        "bytes": 1037850
+      },
+      {
+        "ts": 1796983200,
+        "cacheStatus": "HIT",
+        "requests": 612,
+        "bytes": 336600
+      },
+      {
+        "ts": 1796983200,
+        "cacheStatus": "MISS",
+        "requests": 1531,
+        "bytes": 1457682
+      },
+      {
+        "ts": 1796983200,
+        "cacheStatus": "",
+        "requests": 2,
+        "bytes": 568
+      },
+      {
+        "ts": 1796986800,
+        "cacheStatus": "",
+        "requests": 3,
+        "bytes": 33261
+      },
+      {
+        "ts": 1796986800,
+        "cacheStatus": "MISS",
+        "requests": 39,
+        "bytes": 41612
+      },
+      {
+        "ts": 1797022800,
+        "cacheStatus": "MISS",
+        "requests": 6,
+        "bytes": 5283
+      },
+      {
+        "ts": 1797026400,
+        "cacheStatus": "HIT",
+        "requests": 16,
+        "bytes": 8800
+      },
+      {
+        "ts": 1797026400,
+        "cacheStatus": "MISS",
+        "requests": 65,
+        "bytes": 140844
+      },
+      {
+        "ts": 1797026400,
+        "cacheStatus": "",
+        "requests": 21,
+        "bytes": 232827
+      },
+      {
+        "ts": 1797026400,
+        "cacheStatus": "ALWAYS-ONLINE",
+        "requests": 12,
+        "bytes": 13044
+      },
+      {
+        "ts": 1797030000,
+        "cacheStatus": "MISS",
+        "requests": 2,
+        "bytes": 4158
+      },
+      {
+        "ts": 1797030000,
+        "cacheStatus": "",
+        "requests": 4,
+        "bytes": 1136
+      },
+      {
+        "ts": 1797062400,
+        "cacheStatus": "HIT",
+        "requests": 3,
+        "bytes": 1650
+      },
+      {
+        "ts": 1797062400,
+        "cacheStatus": "MISS",
+        "requests": 40,
+        "bytes": 38881
+      },
+      {
+        "ts": 1797170400,
+        "cacheStatus": "HIT",
+        "requests": 17,
+        "bytes": 9350
+      },
+      {
+        "ts": 1797170400,
+        "cacheStatus": "MISS",
+        "requests": 93,
+        "bytes": 83589
+      },
+      {
+        "ts": 1797242400,
+        "cacheStatus": "MISS",
+        "requests": 62,
+        "bytes": 54152
+      },
+      {
+        "ts": 1797242400,
+        "cacheStatus": "",
+        "requests": 51,
+        "bytes": 593941
+      },
+      {
+        "ts": 1797242400,
+        "cacheStatus": "HIT",
+        "requests": 14,
+        "bytes": 7700
+      }
+    ]
+  }
+}

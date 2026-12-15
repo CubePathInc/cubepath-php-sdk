@@ -1,0 +1,131 @@
+{
+  "from": "2026-12-08T09:19:17Z",
+  "to": "2026-12-15T09:18:47Z",
+  "hits": 3277,
+  "misses": 8444,
+  "hit_rate": 27.96,
+  "hit_bytes": 1802350,
+  "miss_bytes": 8414757,
+  "byte_hit_rate": 17.64,
+  "data": [
+    {
+      "timestamp": "2026-12-09 12:00:00",
+      "hits": 1,
+      "misses": 16,
+      "hit_bytes": 550,
+      "miss_bytes": 28667
+    },
+    {
+      "timestamp": "2026-12-10 14:00:00",
+      "hits": 0,
+      "misses": 10,
+      "hit_bytes": 0,
+      "miss_bytes": 20790
+    },
+    {
+      "timestamp": "2026-12-10 18:00:00",
+      "hits": 0,
+      "misses": 21,
+      "hit_bytes": 0,
+      "miss_bytes": 34944
+    },
+    {
+      "timestamp": "2026-12-10 19:00:00",
+      "hits": 20,
+      "misses": 84,
+      "hit_bytes": 11000,
+      "miss_bytes": 114175
+    },
+    {
+      "timestamp": "2026-12-10 20:00:00",
+      "hits": 0,
+      "misses": 17,
+      "hit_bytes": 0,
+      "miss_bytes": 21084
+    },
+    {
+      "timestamp": "2026-12-10 21:00:00",
+      "hits": 0,
+      "misses": 25,
+      "hit_bytes": 0,
+      "miss_bytes": 42384
+    },
+    {
+      "timestamp": "2026-12-10 23:00:00",
+      "hits": 7,
+      "misses": 56,
+      "hit_bytes": 3850,
+      "miss_bytes": 295365
+    },
+    {
+      "timestamp": "2026-12-11 08:00:00",
+      "hits": 700,
+      "misses": 1787,
+      "hit_bytes": 385000,
+      "miss_bytes": 1689451
+    },
+    {
+      "timestamp": "2026-12-11 09:00:00",
+      "hits": 1887,
+      "misses": 4590,
+      "hit_bytes": 1037850,
+      "miss_bytes": 4341696
+    },
+    {
+      "timestamp": "2026-12-11 10:00:00",
+      "hits": 612,
+      "misses": 1531,
+      "hit_bytes": 336600,
+      "miss_bytes": 1457682
+    },
+    {
+      "timestamp": "2026-12-11 11:00:00",
+      "hits": 0,
+      "misses": 39,
+      "hit_bytes": 0,
+      "miss_bytes": 41612
+    },
+    {
+      "timestamp": "2026-12-11 21:00:00",
+      "hits": 0,
+      "misses": 6,
+      "hit_bytes": 0,
+      "miss_bytes": 5283
+    },
+    {
+      "timestamp": "2026-12-11 22:00:00",
+      "hits": 16,
+      "misses": 65,
+      "hit_bytes": 8800,
+      "miss_bytes": 140844
+    },
+    {
+      "timestamp": "2026-12-11 23:00:00",
+      "hits": 0,
+      "misses": 2,
+      "hit_bytes": 0,
+      "miss_bytes": 4158
+    },
+    {
+      "timestamp": "2026-12-12 08:00:00",
+      "hits": 3,
+      "misses": 40,
+      "hit_bytes": 1650,
+      "miss_bytes": 38881
+    },
+    {
+      "timestamp": "2026-12-13 14:00:00",
+      "hits": 17,
+      "misses": 93,
+      "hit_bytes": 9350,
+      "miss_bytes": 83589
+    },
+    {
+      "timestamp": "2026-12-14 10:00:00",
+      "hits": 14,
+      "misses": 62,
+      "hit_bytes": 7700,
+      "miss_bytes": 54152
+    }
+  ]
+}

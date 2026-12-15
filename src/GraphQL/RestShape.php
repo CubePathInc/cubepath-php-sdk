@@ -466,37 +466,47 @@ final class RestShape
 
     /**
      * REST gave one point per bucket with hits and misses side by side plus the totals; GraphQL
-     * gives one row per (bucket, cache status).
+     * gives one row per (bucket, cache status). As the REST route, only HIT and MISS count: the
+     * other statuses of the edge ('', ALWAYS-ONLINE, CLUSTER...) are neither, and a bucket that
+     * has only those is not in the answer.
      */
     private static function shapeCache(array $rows): array
     {
         $buckets = [];
         $hits = $misses = $hitBytes = $missBytes = 0;
         foreach ($rows as $r) {
+            $status = (string) $r['cacheStatus'];
+            if ($status !== 'HIT' && $status !== 'MISS') {
+                continue;
+            }
             $ts = (int) $r['ts'];
             if (!isset($buckets[$ts])) {
                 $buckets[$ts] = ['timestamp' => self::ts($ts), 'hits' => 0, 'misses' => 0, 'hit_bytes' => 0, 'miss_bytes' => 0];
             }
-            if (strtoupper((string) $r['cacheStatus']) === 'HIT') {
-                $buckets[$ts]['hits'] += $r['requests'];
-                $buckets[$ts]['hit_bytes'] += $r['bytes'];
-                $hits += $r['requests'];
-                $hitBytes += $r['bytes'];
+            $requests = (int) $r['requests'];
+            $bytes = (int) ($r['bytes'] ?? 0);
+            if ($status === 'HIT') {
+                $buckets[$ts]['hits'] += $requests;
+                $buckets[$ts]['hit_bytes'] += $bytes;
+                $hits += $requests;
+                $hitBytes += $bytes;
             } else {
-                $buckets[$ts]['misses'] += $r['requests'];
-                $buckets[$ts]['miss_bytes'] += $r['bytes'];
-                $misses += $r['requests'];
-                $missBytes += $r['bytes'];
+                $buckets[$ts]['misses'] += $requests;
+                $buckets[$ts]['miss_bytes'] += $bytes;
+                $misses += $requests;
+                $missBytes += $bytes;
             }
         }
         ksort($buckets);
+        // The rates as the REST route worked them out: the share first, then times 100, and a
+        // whole 0 without traffic.
         return [
             'hits' => $hits,
             'misses' => $misses,
-            'hit_rate' => $hits + $misses > 0 ? round($hits * 100 / ($hits + $misses), 2) : 0.0,
+            'hit_rate' => $hits + $misses > 0 ? round($hits / ($hits + $misses) * 100, 2) : 0,
             'hit_bytes' => $hitBytes,
             'miss_bytes' => $missBytes,
-            'byte_hit_rate' => $hitBytes + $missBytes > 0 ? round($hitBytes * 100 / ($hitBytes + $missBytes), 2) : 0.0,
+            'byte_hit_rate' => $hitBytes + $missBytes > 0 ? round($hitBytes / ($hitBytes + $missBytes) * 100, 2) : 0,
             'data' => array_values($buckets),
         ];
     }

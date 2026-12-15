@@ -171,6 +171,40 @@ class GraphqlTransportTest extends TestCase
         $this->assertNull($out['ttfb']['total']['p95_ms']);
     }
 
+    public function testCacheCountsOnlyHitAndMissAsTheRestRouteDid(): void
+    {
+        $rows = [
+            [1796116800, 'HIT', 5, 500], [1796116800, 'MISS', 3, 300], [1796116800, '', 2, 200],
+            [1796116800, 'ALWAYS-ONLINE', 1, 100], [1796116800, 'CLUSTER', 1, 50], [1796116800, 'hit', 4, 400],
+            // A bucket with no HIT and no MISS is not in the answer.
+            [1796117400, '', 7, 700], [1796117400, 'ALWAYS-ONLINE', 2, 20],
+            [1796118000, 'MISS', 1, 10],
+        ];
+        $answer = ['data' => ['cdnCache' => array_map(function ($r) {
+            return ['ts' => $r[0], 'cacheStatus' => $r[1], 'requests' => $r[2], 'bytes' => $r[3]];
+        }, $rows)]];
+        $client = $this->client([new Response(200, [], json_encode($answer))]);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'cache', ['minutes' => 30, 'interval_seconds' => 600]), true);
+
+        $this->assertSame([
+            'hits' => 5,
+            'misses' => 4,
+            'hit_rate' => 55.56,
+            'hit_bytes' => 500,
+            'miss_bytes' => 310,
+            'byte_hit_rate' => 61.73,
+            'data' => [
+                ['timestamp' => '2026-12-01 09:20:00', 'hits' => 5, 'misses' => 3, 'hit_bytes' => 500, 'miss_bytes' => 300],
+                ['timestamp' => '2026-12-01 09:40:00', 'hits' => 0, 'misses' => 1, 'hit_bytes' => 0, 'miss_bytes' => 10],
+            ],
+        ], $out);
+
+        // Nothing but other statuses: no bucket and whole zero rates, as REST answered.
+        $client = $this->client([new Response(200, [], '{"data":{"cdnCache":[{"ts":1796117400,"cacheStatus":"","requests":7,"bytes":700}]}}')]);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'cache'), true);
+        $this->assertSame(['hits' => 0, 'misses' => 0, 'hit_rate' => 0, 'hit_bytes' => 0, 'miss_bytes' => 0, 'byte_hit_rate' => 0, 'data' => []], $out);
+    }
+
     public function testTopAsnNamesAnEmptyOrganization(): void
     {
         $client = $this->client([new Response(200, [], '{"data":{"cdnTopAsns":[{"asn":64500,"organization":"","requests":1,"bandwidth":2}]}}')]);
