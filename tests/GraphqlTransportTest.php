@@ -205,6 +205,98 @@ class GraphqlTransportTest extends TestCase
         $this->assertSame(['hits' => 0, 'misses' => 0, 'hit_rate' => 0, 'hit_bytes' => 0, 'miss_bytes' => 0, 'byte_hit_rate' => 0, 'data' => []], $out);
     }
 
+    public function testLatencySeriesIsRoundedAndNullWithoutSamples(): void
+    {
+        $answer = '{"data":{"cdnLatencySeries":[{"ts":1796116800,"samples":3,"p50":0.485,"p95":0.125,"p99":167},'
+            . '{"ts":1796117400,"samples":0,"p50":0,"p95":0,"p99":0}]}}';
+        $client = $this->client([new Response(200, [], $answer)]);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'latency-timeseries', ['minutes' => 30, 'interval_seconds' => 600]), true);
+        $this->assertSame([
+            ['samples' => 3, 'p50_ms' => 0.48, 'p95_ms' => 0.12, 'p99_ms' => 167.0, 'timestamp' => '2026-12-01 09:20:00'],
+            ['samples' => 0, 'p50_ms' => null, 'p95_ms' => null, 'p99_ms' => null, 'timestamp' => '2026-12-01 09:30:00'],
+        ], $out['data']);
+    }
+
+    /**
+     * The REST routes rounded with Python's round(): on the exact value of the double, an exact
+     * half to the even digit. For each figure below PHP's round() gives the other neighbour
+     * (0.49, 0.13, 2.68, 0.29, 3.13, 6.3, 0.02).
+     */
+    public function testLatencyIsRoundedAsTheRestRouteRoundedIt(): void
+    {
+        $answer = '{"data":{"cdnLatency":{"total":{"samples":3,"p50":0.485,"p95":0.125,"p99":2.675},'
+            . '"hit":{"samples":1,"p50":0.375,"p95":46.585,"p99":0.285},"miss":{"samples":0,"p50":0,"p95":0,"p99":0}}}}';
+        $client = $this->client([new Response(200, [], $answer)]);
+        $ttfb = json_decode($client->cdn()->getMetrics('z1', 'latency'), true)['ttfb'];
+        $this->assertSame(['samples' => 3, 'p50_ms' => 0.48, 'p95_ms' => 0.12, 'p99_ms' => 2.67], $ttfb['total']);
+        $this->assertSame(['samples' => 1, 'p50_ms' => 0.38, 'p95_ms' => 46.59, 'p99_ms' => 0.28], $ttfb['hit']);
+        $this->assertSame(['samples' => 0, 'p50_ms' => null, 'p95_ms' => null, 'p99_ms' => null], $ttfb['miss']);
+    }
+
+    public function testCacheRatesAreRoundedAsTheRestRouteRoundedThem(): void
+    {
+        $answer = '{"data":{"cdnCache":[{"ts":1796116800,"cacheStatus":"HIT","requests":1,"bytes":1},'
+            . '{"ts":1796116800,"cacheStatus":"MISS","requests":31,"bytes":31}]}}';
+        $client = $this->client([new Response(200, [], $answer)]);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'cache'), true);
+        $this->assertSame(3.12, $out['hit_rate']);
+        $this->assertSame(3.12, $out['byte_hit_rate']);
+    }
+
+    public function testOriginSummaryIsRoundedAsTheRestRouteRoundedIt(): void
+    {
+        $answer = '{"data":{"cdnOriginSummary":{"originRequests":32,"answered":31,"failed":1,"status2xx":0,"status3xx":0,"status4xx":0,"status5xx":0,'
+            . '"bytesRead":10,"p50Ms":0.285,"p95Ms":2.675,"p99Ms":0.125,"totalP95Ms":0.485,"edgeIncluded":true,"edgeRequests":40,"edgeBytes":80}}}';
+        $client = $this->client([new Response(200, [], $answer)]);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'origin'), true);
+        $this->assertSame(3.12, $out['error_rate']);
+        $this->assertSame([0.28, 2.67, 0.12, 0.48], [$out['response_time_p50_ms'], $out['response_time_p95_ms'], $out['response_time_p99_ms'], $out['total_time_p95_ms']]);
+        $this->assertSame(20.0, $out['offload_requests_pct']);
+        $this->assertSame(87.5, $out['offload_bytes_pct']);
+    }
+
+    public function testOffloadIsRoundedAndKeptBetween0And100AsTheRestRouteDid(): void
+    {
+        $answer = function (int $origin, int $edge, int $bytesRead, int $edgeBytes): Response {
+            return new Response(200, [], '{"data":{"cdnOriginSummary":{"originRequests":' . $origin . ',"answered":' . $origin
+                . ',"failed":0,"status2xx":0,"status3xx":0,"status4xx":0,"status5xx":0,"bytesRead":' . $bytesRead
+                . ',"p50Ms":1,"p95Ms":1,"p99Ms":1,"totalP95Ms":1,"edgeIncluded":true,"edgeRequests":' . $edge . ',"edgeBytes":' . $edgeBytes . '}}}');
+        };
+        $client = $this->client([$answer(15, 16, 0, 8), $answer(3, 2, 10, 8)]);
+
+        $out = json_decode($client->cdn()->getMetrics('z1', 'origin'), true);
+        $this->assertSame(6.2, $out['offload_requests_pct']);
+        $this->assertSame(100.0, $out['offload_bytes_pct']);
+
+        // More origin than edge traffic (retries, an answer the edge compressed) is no offload:
+        // REST answered a whole 0, not -50.0 and -25.0.
+        $out = json_decode($client->cdn()->getMetrics('z1', 'origin'), true);
+        $this->assertSame(0, $out['offload_requests_pct']);
+        $this->assertSame(0, $out['offload_bytes_pct']);
+    }
+
+    public function testOriginServersAreRoundedAsTheRestRouteRoundedThem(): void
+    {
+        $answer = '{"data":{"cdnOriginServers":['
+            . '{"server":"a","originRequests":32,"answered":31,"failed":1,"status4xx":0,"status5xx":0,"bytesRead":5,"p50Ms":0.485,"p95Ms":1,"totalP95Ms":1,"lastSeenMs":0},'
+            . '{"server":"b","originRequests":480,"answered":480,"failed":0,"status4xx":0,"status5xx":0,"bytesRead":5,"p50Ms":1,"p95Ms":1,"totalP95Ms":1,"lastSeenMs":0}]}}';
+        $client = $this->client([new Response(200, [], $answer)]);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'origin-servers'), true)['data'];
+        $this->assertSame([6.2, 3.12, 0.48], [$out[0]['share_pct'], $out[0]['error_rate'], $out[0]['response_time_p50_ms']]);
+        $this->assertSame(93.8, $out[1]['share_pct']);
+    }
+
+    public function testDdosRatesAreRoundedAsTheRestRouteRoundedThem(): void
+    {
+        $answer = '{"data":{"ddosTrafficStats":{"intervalSeconds":3600,"scrubber":[],"edge":[{"ts":1796115600,"totalCount":54,"totalBytes":54}],'
+            . '"buckets":[{"ts":1796115600,"passCount":54,"droppedCount":0,"totalCount":54,"passBytes":0,"droppedBytes":0,"totalBytes":54}]}}}';
+        $client = $this->client([new Response(200, [], $answer)]);
+        $out = $client->ddosMitigation()->getTrafficStats(['start_time' => '2026-12-01T09:00:00Z', 'end_time' => '2026-12-01T10:00:00Z']);
+        $this->assertSame(0.01, $out['buckets'][0]['pass_pps']);
+        $this->assertSame(0.01, $out['buckets'][0]['total_pps']);
+        $this->assertSame(0.12, $out['buckets'][0]['total_bps']);
+    }
+
     public function testTopAsnNamesAnEmptyOrganization(): void
     {
         $client = $this->client([new Response(200, [], '{"data":{"cdnTopAsns":[{"asn":64500,"organization":"","requests":1,"bandwidth":2}]}}')]);

@@ -1184,7 +1184,7 @@ These methods read through the public GraphQL API (`POST /graphql`) instead of t
 | `managedDatabases()->getMetrics()` | `managedDatabase { metrics }` |
 | `objectStorage()->getUsage()`, `listEventDeliveries()` | `objectStorageUsage`, `objectStorageEventDeliveries` |
 
-The cache metrics count only `HIT` and `MISS`, as REST did: the other statuses of the edge (`''`, `ALWAYS-ONLINE`, `CLUSTER`) are neither.
+The figures the REST routes worked out from the counters (the cache hit rates, the origin error rate, share and offload, the latency percentiles, the DDoS rates per second) are worked out the same way here and rounded as REST rounded them: on the exact value, an exact half to the even digit (`0.485` is `0.48` and `3.125` is `3.12`, where PHP's `round()` gives `0.49` and `3.13`). The cache metrics count only `HIT` and `MISS`, as REST did: the other statuses of the edge (`''`, `ALWAYS-ONLINE`, `CLUSTER`) are neither.
 
 A GraphQL error is thrown as an `APIError` with the status its `extensions.code` stands for: `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `RATE_LIMITED` 429, `BAD_USER_INPUT` and `QUERY_TOO_COMPLEX` 400, `METRICS_UNAVAILABLE` 503, `INTERNAL_ERROR` 500, and anything else (or no code, as for a rejected query) 400. With several errors the first one with a known code decides. The server sends `RATE_LIMITED` with HTTP 200 and `extensions.retryAfterMs`: the call waits that long and tries again up to `max_retries` times (not when the wait is over 30 s), and the `APIError` that is finally thrown has the wait, in seconds, in `getRetryAfter()`. A request is never repeated against the REST route.
 

@@ -403,14 +403,9 @@ final class RestShape
                 ]];
 
             case 'latency-timeseries':
+                // The REST route wrote the timestamp after the figures of the bucket.
                 return $head + ['interval_seconds' => self::interval($params), 'data' => self::map($rows, function ($r) {
-                    return [
-                        'timestamp' => self::ts($r['ts']),
-                        'samples' => $r['samples'],
-                        'p50_ms' => $r['p50'],
-                        'p95_ms' => $r['p95'],
-                        'p99_ms' => $r['p99'],
-                    ];
+                    return self::latencyStats($r) + ['timestamp' => self::ts($r['ts'])];
                 })];
 
             case 'origin':
@@ -435,11 +430,11 @@ final class RestShape
                         'health_detail' => null,
                         'health_changed_at' => null,
                         'origin_requests' => $n,
-                        'share_pct' => $total > 0 ? round($n * 100 / $total, 1) : 0.0,
+                        'share_pct' => $total > 0 ? self::pyRound($n * 100 / $total, 1) : 0.0,
                         'failed' => $r['failed'],
                         'status_4xx' => $r['status4xx'],
                         'status_5xx' => $r['status5xx'],
-                        'error_rate' => $n > 0 ? round(($r['failed'] + $r['status5xx']) * 100 / $n, 2) : 0.0,
+                        'error_rate' => $n > 0 ? self::pyRound(($r['failed'] + $r['status5xx']) * 100 / $n, 2) : 0.0,
                         'bytes_from_origin' => $r['bytesRead'],
                         'response_time_p50_ms' => self::originMs($r, 'p50Ms'),
                         'response_time_p95_ms' => self::originMs($r, 'p95Ms'),
@@ -503,10 +498,10 @@ final class RestShape
         return [
             'hits' => $hits,
             'misses' => $misses,
-            'hit_rate' => $hits + $misses > 0 ? round($hits / ($hits + $misses) * 100, 2) : 0,
+            'hit_rate' => $hits + $misses > 0 ? self::pyRound($hits / ($hits + $misses) * 100, 2) : 0,
             'hit_bytes' => $hitBytes,
             'miss_bytes' => $missBytes,
-            'byte_hit_rate' => $hitBytes + $missBytes > 0 ? round($hitBytes / ($hitBytes + $missBytes) * 100, 2) : 0,
+            'byte_hit_rate' => $hitBytes + $missBytes > 0 ? self::pyRound($hitBytes / ($hitBytes + $missBytes) * 100, 2) : 0,
             'data' => array_values($buckets),
         ];
     }
@@ -523,7 +518,7 @@ final class RestShape
             'status_3xx' => $d['status3xx'],
             'status_4xx' => $d['status4xx'],
             'status_5xx' => $d['status5xx'],
-            'error_rate' => $n > 0 ? round(($d['failed'] + $d['status5xx']) * 100 / $n, 2) : 0.0,
+            'error_rate' => $n > 0 ? self::pyRound(($d['failed'] + $d['status5xx']) * 100 / $n, 2) : 0.0,
             'bytes_from_origin' => $d['bytesRead'],
             'response_time_p50_ms' => self::originMs($d, 'p50Ms'),
             'response_time_p95_ms' => self::originMs($d, 'p95Ms'),
@@ -531,15 +526,30 @@ final class RestShape
             'total_time_p95_ms' => self::originMs($d, 'totalP95Ms'),
             'edge_requests' => $edge ? $d['edgeRequests'] : null,
             'edge_bytes_sent' => $edge ? $d['edgeBytes'] : null,
-            'offload_requests_pct' => $edge && $d['edgeRequests'] > 0 ? round(($d['edgeRequests'] - $n) * 100 / $d['edgeRequests'], 1) : null,
-            'offload_bytes_pct' => $edge && $d['edgeBytes'] > 0 ? round(($d['edgeBytes'] - $d['bytesRead']) * 100 / $d['edgeBytes'], 1) : null,
+            'offload_requests_pct' => $edge ? self::offload($n, $d['edgeRequests']) : null,
+            'offload_bytes_pct' => $edge ? self::offload($d['bytesRead'], $d['edgeBytes']) : null,
         ];
+    }
+
+    /**
+     * Share of the edge's traffic the origin was spared, in percent, as REST worked it out:
+     * between 0 and 100 (more origin than edge traffic, say an origin answer the edge compressed,
+     * is 0, not a negative share), null without edge traffic.
+     */
+    private static function offload($origin, $edge)
+    {
+        if ($edge <= 0) {
+            return null;
+        }
+        $spared = 100 - $origin * 100 / $edge;
+        // Python's max(x, 0) is the whole 0 when x is negative, and round() keeps it whole.
+        return $spared < 0 ? 0 : self::pyRound(min($spared, 100), 1);
     }
 
     /** A time of the origin log in ms, rounded to 2 decimals; null when no attempt got an answer (0 ms would be a lie). */
     private static function originMs(array $row, string $key)
     {
-        return (int) ($row['answered'] ?? 0) > 0 ? round((float) $row[$key], 2) : null;
+        return (int) ($row['answered'] ?? 0) > 0 ? self::pyRound((float) $row[$key], 2) : null;
     }
 
     /** A time in epoch milliseconds as the whole second in UTC, null for 0 (never seen). */
@@ -548,15 +558,18 @@ final class RestShape
         return $ms > 0 ? gmdate('Y-m-d\TH:i:s\Z', intdiv($ms, 1000)) : null;
     }
 
-    /** GraphQL percentiles are 0 when there are no samples; REST gave null. */
+    /**
+     * Samples and the three percentiles in ms, rounded to 2 decimals as REST did. GraphQL
+     * percentiles are 0 when there are no samples; REST gave null.
+     */
     private static function latencyStats(array $s): array
     {
         $none = (int) $s['samples'] === 0;
         return [
-            'samples' => $s['samples'],
-            'p50_ms' => $none ? null : $s['p50'],
-            'p95_ms' => $none ? null : $s['p95'],
-            'p99_ms' => $none ? null : $s['p99'],
+            'samples' => (int) $s['samples'],
+            'p50_ms' => $none ? null : self::pyRound((float) $s['p50'], 2),
+            'p95_ms' => $none ? null : self::pyRound((float) $s['p95'], 2),
+            'p99_ms' => $none ? null : self::pyRound((float) $s['p99'], 2),
         ];
     }
 
@@ -878,19 +891,19 @@ final class RestShape
                 'drop_count' => $s['dropCount'],
                 'pass_bytes' => $b['passBytes'],
                 'drop_bytes' => $s['dropBytes'],
-                'pass_pps' => round($b['passCount'] / $seconds, 2),
-                'drop_pps' => round($s['dropCount'] / $seconds, 2),
-                'pass_bps' => round($b['passBytes'] * 8 / $seconds, 2),
-                'drop_bps' => round($s['dropBytes'] * 8 / $seconds, 2),
+                'pass_pps' => self::pyRound($b['passCount'] / $seconds, 2),
+                'drop_pps' => self::pyRound($s['dropCount'] / $seconds, 2),
+                'pass_bps' => self::pyRound($b['passBytes'] * 8 / $seconds, 2),
+                'drop_bps' => self::pyRound($s['dropBytes'] * 8 / $seconds, 2),
                 // Everything the edge saw: null when the edge side could not be read.
                 'total_count' => $edge ? $b['totalCount'] : null,
                 'total_bytes' => $edge ? $b['totalBytes'] : null,
-                'total_pps' => $edge ? round($b['totalCount'] / $seconds, 2) : null,
-                'total_bps' => $edge ? round($b['totalBytes'] * 8 / $seconds, 2) : null,
+                'total_pps' => $edge ? self::pyRound($b['totalCount'] / $seconds, 2) : null,
+                'total_bps' => $edge ? self::pyRound($b['totalBytes'] * 8 / $seconds, 2) : null,
                 'dropped_count' => $b['droppedCount'],
                 'dropped_bytes' => $b['droppedBytes'],
-                'dropped_pps' => round($b['droppedCount'] / $seconds, 2),
-                'dropped_bps' => round($b['droppedBytes'] * 8 / $seconds, 2),
+                'dropped_pps' => self::pyRound($b['droppedCount'] / $seconds, 2),
+                'dropped_bps' => self::pyRound($b['droppedBytes'] * 8 / $seconds, 2),
             ];
         }
 
@@ -1207,6 +1220,37 @@ final class RestShape
     private static function map(array $rows, callable $fn): array
     {
         return array_values(array_map($fn, $rows));
+    }
+
+    /**
+     * round($x, $places) as the REST routes (Python) rounded: on the exact value of the double,
+     * an exact half to the even digit. PHP's round() looks at the decimal text instead, so it
+     * gives 0.49 for 0.485 (stored as 0.48499999...) and 3.13 for 3.125, where REST gave 0.48
+     * and 3.12.
+     */
+    private static function pyRound(float $x, int $places): float
+    {
+        if (!is_finite($x) || abs($x) >= 2 ** 52) {
+            return $x; // a double this big is a whole number already
+        }
+        // The digits of |x| to the 53rd decimal (PHP's cap), exact up to there: far more than
+        // enough to tell a figure of these magnitudes from an exact half.
+        [$int, $frac] = explode('.', sprintf('%.53F', abs($x)));
+        $digits = $int . substr($frac, 0, $places);
+        $rest = rtrim(substr($frac, $places), '0');
+        $odd = ((int) substr($digits, -1)) % 2 === 1;
+        if ($rest !== '' && ($rest[0] > '5' || ($rest[0] === '5' && (strlen($rest) > 1 || $odd)))) {
+            // One unit up in the last kept digit, carrying through the nines.
+            $i = strlen($digits) - 1;
+            while ($i >= 0 && $digits[$i] === '9') {
+                $digits[$i] = '0';
+                $i--;
+            }
+            $digits = $i < 0 ? '1' . $digits : substr_replace($digits, (string) ((int) $digits[$i] + 1), $i, 1);
+        }
+        $whole = substr($digits, 0, strlen($digits) - $places);
+        $rounded = (float) ($places > 0 ? $whole . '.' . substr($digits, -$places) : $digits);
+        return $x < 0 ? -$rounded : $rounded;
     }
 
     /** Start of a bucket as REST wrote it: "2026-12-01 09:20:00" (UTC). */

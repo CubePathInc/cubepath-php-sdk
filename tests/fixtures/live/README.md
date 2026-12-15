@@ -13,4 +13,8 @@ Edit nothing here by hand: a new capture replaces a whole directory.
 | Directory | What it shows |
 |---|---|
 | `cdn-metrics-cache/` | Only `HIT` and `MISS` count. The GraphQL answer is the one the server gave for the same window (44 rows: `MISS` 17, `HIT` 10, `''` 11, `ALWAYS-ONLINE` 3, `CLUSTER` 3); the other statuses are neither hits nor misses. |
+| `cdn-metrics-latency/` | Percentiles rounded to 2 decimals as REST rounds them (`46.585` is `46.59`, `167` is `167.0`). |
+| `cdn-metrics-latency-timeseries/` | The same per bucket; REST writes `timestamp` after the figures. |
 
+The GraphQL latency answers are not a raw capture: they are the numbers of the SDK's output of
+the same call, which passed the GraphQL percentiles through unchanged before this fix.
