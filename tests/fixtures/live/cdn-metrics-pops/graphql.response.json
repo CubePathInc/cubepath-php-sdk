@@ -1,0 +1,12 @@
+{
+  "data": {
+    "cdnPops": [
+      {
+        "pop": "BCN01",
+        "requests": 11901,
+        "bandwidth": 11635502,
+        "cacheHitPct": 28
+      }
+    ]
+  }
+}

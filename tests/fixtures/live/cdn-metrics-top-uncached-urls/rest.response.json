@@ -1,0 +1,149 @@
+{
+  "from": "2026-12-08T09:19:32Z",
+  "to": "2026-12-15T09:19:02Z",
+  "zone_uuid": "3f0c9b1e-5a6d-4c7e-9f21-0a1b2c3d4e5f",
+  "domain": "www.shop.example",
+  "period_minutes": 10080,
+  "data": [
+    {
+      "url": "/calib/p1.html",
+      "requests": 1218,
+      "bandwidth": 1218131,
+      "total_requests": 1218,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/calib/p5.html",
+      "requests": 1209,
+      "bandwidth": 1303248,
+      "total_requests": 1209,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/calib/p3.html",
+      "requests": 1205,
+      "bandwidth": 1248551,
+      "total_requests": 1205,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/calib/p2.html",
+      "requests": 1203,
+      "bandwidth": 1215327,
+      "total_requests": 1203,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/calib/p4.html",
+      "requests": 1193,
+      "bandwidth": 1196045,
+      "total_requests": 1193,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/calib/p6.html",
+      "requests": 1191,
+      "bandwidth": 1193553,
+      "total_requests": 1191,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/favicon.ico",
+      "requests": 1016,
+      "bandwidth": 561643,
+      "total_requests": 4293,
+      "hit_rate": 76.3
+    },
+    {
+      "url": "/index.html",
+      "requests": 139,
+      "bandwidth": 332120,
+      "total_requests": 139,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/ao.html",
+      "requests": 41,
+      "bandwidth": 130616,
+      "total_requests": 41,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/robots.txt",
+      "requests": 3,
+      "bandwidth": 1605,
+      "total_requests": 3,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/test.html",
+      "requests": 2,
+      "bandwidth": 1070,
+      "total_requests": 2,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/404.html",
+      "requests": 1,
+      "bandwidth": 535,
+      "total_requests": 1,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/about.html",
+      "requests": 1,
+      "bandwidth": 535,
+      "total_requests": 1,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/style.css",
+      "requests": 1,
+      "bandwidth": 535,
+      "total_requests": 1,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/ao-test.html",
+      "requests": 1,
+      "bandwidth": 535,
+      "total_requests": 1,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/nope-xyz.html",
+      "requests": 1,
+      "bandwidth": 535,
+      "total_requests": 1,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/calib/app.js",
+      "requests": 1,
+      "bandwidth": 535,
+      "total_requests": 1,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/pagina2.html",
+      "requests": 1,
+      "bandwidth": 535,
+      "total_requests": 1,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/index.html/ao.html",
+      "requests": 1,
+      "bandwidth": 535,
+      "total_requests": 1,
+      "hit_rate": 0.0
+    },
+    {
+      "url": "/1.html",
+      "requests": 1,
+      "bandwidth": 535,
+      "total_requests": 1,
+      "hit_rate": 0.0
+    }
+  ]
+}

@@ -17,11 +17,14 @@ Edit nothing here by hand: a new capture replaces a whole directory.
 | `cdn-metrics-cache/` | Only `HIT` and `MISS` count. The GraphQL answer is the one the server gave for the same window (44 rows: `MISS` 17, `HIT` 10, `''` 11, `ALWAYS-ONLINE` 3, `CLUSTER` 3); the other statuses are neither hits nor misses. |
 | `cdn-metrics-latency/` | Percentiles rounded to 2 decimals as REST rounds them (`46.585` is `46.59`, `167` is `167.0`). |
 | `cdn-metrics-latency-timeseries/` | The same per bucket; REST writes `timestamp` after the figures. |
+| `cdn-metrics-pops/` | `cache_hit_pct` is a float as REST gave it (`28.0`), also when the server writes a whole `28`. |
+| `cdn-metrics-top-uncached-urls/` | The same for `hit_rate` (`0.0` in 19 of the 20 rows, `76.3` in the other). |
 | `cdn-security-analytics-rule/` | The label of the ranking by rule is the name of the rule: the protections of the platform (`bf_js` is `Bot protection: browser signals`, 7 of the 8 rows) and `allow_methods`, which has none and keeps the key. |
 | `cdn-security-analytics-reason/` | The label of the ranking by reason is the sentence of the reasons that have one (`bot_js_score`, `bot_no_score`, `bot_ja4_mismatch`), the key for the rest. |
 
-The GraphQL latency answers are not a raw capture: they are the numbers of the SDK's output of
-the same call, which passed the GraphQL percentiles through unchanged before this fix.
+The GraphQL latency, PoP and uncached URL answers are not a raw capture: they are the numbers of
+the SDK's output of the same call, which passed those GraphQL fields through unchanged before
+the fixes, so the values and their JSON type (`28`, `167`) are the ones the server sent.
 
 Neither are the GraphQL answers of the security rankings: the smoke ran before the server had
 `displayLabel` and `resolvedRule` (cubepath-graphql, branch `cdnlogs-rule-labels`). They are the

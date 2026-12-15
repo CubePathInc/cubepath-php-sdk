@@ -704,6 +704,110 @@ class GraphqlTransportTest extends TestCase
         $this->assertSame(strtoupper($by), $body['variables']['by']);
     }
 
+    /**
+     * The summary of the live smoke of 2026-12-15 with status_range=4xx (zone of our own, 7 days):
+     * the server wrote the whole rates as integers (0, 100); REST gave 0.0 and 100.0. The period
+     * before and the change are floats too, and a change without a period before stays null.
+     */
+    public function testSummaryRatesAreFloatsAsTheRestRouteGaveThem(): void
+    {
+        $summary = [
+            'totalRequests' => 132, 'totalBandwidth' => 1072237, 'cacheHitRate' => 0, 'errorRate' => 100,
+            'cacheHits' => 0, 'cacheMisses' => 33, 'cacheHitBytes' => 0, 'cacheMissBytes' => 17663,
+            'cacheByteHitRate' => 0, 'error4xxRate' => 100, 'error5xxRate' => 0, 'from' => 1796721602, 'to' => 1797326372,
+            'previous' => ['from' => 1796116832, 'to' => 1796721602, 'totalRequests' => 99, 'totalBandwidth' => 659908, 'cacheHitRate' => 50, 'errorRate' => 0],
+            'delta' => ['totalRequestsPct' => 33, 'totalBandwidthPct' => 62.5, 'cacheHitRatePp' => -50, 'errorRatePp' => null],
+        ];
+        $client = $this->client([new Response(200, [], json_encode(['data' => ['cdnSummary' => $summary]]))]);
+        $out = json_decode($client->cdn()->getMetrics('z1', 'summary', ['minutes' => 10080, 'status_range' => '4xx']), true);
+
+        $rates = array_intersect_key($out, array_flip(['cache_hit_rate', 'error_rate', 'cache_byte_hit_rate', 'error_4xx_rate', 'error_5xx_rate']));
+        $this->assertSame(
+            ['cache_hit_rate' => 0.0, 'error_rate' => 100.0, 'cache_byte_hit_rate' => 0.0, 'error_4xx_rate' => 100.0, 'error_5xx_rate' => 0.0],
+            $rates
+        );
+        $this->assertSame(0, $out['cache_hits']);
+        $this->assertSame(50.0, $out['previous']['cache_hit_rate']);
+        $this->assertSame(0.0, $out['previous']['error_rate']);
+        $this->assertSame(['total_requests_pct' => 33.0, 'total_bandwidth_pct' => 62.5, 'cache_hit_rate_pp' => -50.0, 'error_rate_pp' => null], $out['delta']);
+    }
+
+    public function testRequestAndBandwidthSeriesValuesAreFloats(): void
+    {
+        $series = '{"data":{"cdnRequests":[{"ts":1796116800,"value":1},{"ts":1796117100,"value":0.25}]}}';
+        $client = $this->client([new Response(200, [], $series), new Response(200, [], str_replace('cdnRequests', 'cdnBandwidth', $series))]);
+        foreach (['requests', 'bandwidth'] as $metric) {
+            $out = json_decode($client->cdn()->getMetrics('z1', $metric, ['interval_seconds' => 300]), true);
+            $this->assertSame([1.0, 0.25], array_column($out['data'], 'value'), $metric);
+        }
+    }
+
+    public function testMetricSeriesValuesAreFloats(): void
+    {
+        $answer = '{"data":{"kubernetesCluster":{"metrics":{"start":1,"end":2,"step":3,"series":[{"name":"nodes_ready","unit":"COUNT","points":[{"ts":1796116800,"value":3},{"ts":1796117100,"value":2.5}]}]}}}}';
+        $client = $this->client([new Response(200, [], $answer)]);
+        $out = $client->kubernetes()->getMetrics('c1', '1h');
+        $this->assertSame([[1796116800, 3.0], [1796117100, 2.5]], $out['metrics']['nodes_ready']);
+    }
+
+    /**
+     * The usage of the current month of the live smoke of 2026-12-15 (one tier, two of the
+     * buckets, names made up): the server wrote the whole figures as integers (0, 5, 20000); REST
+     * gave every cost, storage and free tier figure as a float (its response model).
+     */
+    public function testObjectStorageUsageFiguresAreFloatsAsTheRestRouteGaveThem(): void
+    {
+        $usage = static function (array $figures): array {
+            return array_combine(
+                ['storageGibHours', 'storageGibMonth', 'egressBytes', 'cdnBytes', 'classARequests', 'classBRequests', 'classBCdnRequests', 'replicationEgressBytes'],
+                $figures
+            );
+        };
+        $tier = 'a1b2c3d4-0000-4000-8000-0000000000a1';
+        $answer = ['data' => ['objectStorageUsage' => [
+            'period' => '2026-12', 'since' => 1796083200, 'until' => 1797326316, 'metricsAvailable' => true,
+            'totalCost' => 1.2447, 'projectedCost' => 2.6818, 'availableMonths' => ['2026-12', '2026-11'],
+            'tiers' => [['tier' => ['uuid' => $tier, 'slug' => 'infrequent_access', 'name' => 'Infrequent Access', 'media' => 'hdd']]
+                + $usage([302.828922, 0.414834, 123300973429, 5591891, 44968, 22260, 7383, 0])
+                + ['cost' => 1.2447, 'projectedCost' => 2.6818, 'freeTier' => [
+                    'storageGbMonth' => ['included' => 5, 'used' => 0.414834],
+                    'egressGb' => ['included' => 5, 'used' => 5],
+                    'requests' => ['included' => 20000, 'used' => 20000],
+                ]]],
+            'buckets' => [
+                ['uuid' => 'a1b2c3d4-0000-4000-8000-00000000b001', 'name' => 'assets-old', 'status' => 'deleted', 'projectId' => null, 'tierUuid' => $tier]
+                    + $usage([0, 0, 0, 0, 0, 0, 0, 0]) + ['cost' => 0, 'tags' => []],
+                ['uuid' => 'a1b2c3d4-0000-4000-8000-00000000b002', 'name' => 'assets-prod', 'status' => 'active', 'projectId' => '882', 'tierUuid' => $tier]
+                    + $usage([12.12838, 0.016614, 13272640883, 5591891, 4083, 9407, 7383, 0]) + ['cost' => 0.1509, 'tags' => []],
+            ],
+        ]]];
+        $client = $this->client([new Response(200, [], json_encode($answer))]);
+        $out = $client->objectStorage()->getUsage();
+
+        $this->assertSame(1.2447, $out['total_cost']);
+        $this->assertSame(
+            ['storage_gb_month' => ['included' => 5.0, 'used' => 0.414834], 'egress_gb' => ['included' => 5.0, 'used' => 5.0], 'requests' => ['included' => 20000.0, 'used' => 20000.0]],
+            $out['tiers'][0]['free_tier']
+        );
+        $this->assertSame(
+            ['storage_gib_hours' => 0.0, 'storage_gib_month' => 0.0, 'egress_bytes' => 0, 'cdn_bytes' => 0, 'class_a_requests' => 0,
+                'class_b_requests' => 0, 'class_b_cdn_requests' => 0, 'replication_egress_bytes' => 0, 'cost' => 0.0],
+            array_diff_key($out['buckets'][0], array_flip(['uuid', 'name', 'status', 'project_id', 'tier_uuid', 'tags']))
+        );
+        $this->assertSame(0.1509, $out['buckets'][1]['cost']);
+
+        // A month without metrics: the figures are null, as REST gave them.
+        $answer['data']['objectStorageUsage']['metricsAvailable'] = false;
+        $answer['data']['objectStorageUsage']['totalCost'] = 0;
+        $answer['data']['objectStorageUsage']['tiers'][0]['storageGibHours'] = null;
+        $answer['data']['objectStorageUsage']['tiers'][0]['freeTier']['egressGb']['used'] = null;
+        $client = $this->client([new Response(200, [], json_encode($answer))]);
+        $out = $client->objectStorage()->getUsage();
+        $this->assertSame(0.0, $out['total_cost']);
+        $this->assertNull($out['tiers'][0]['storage_gib_hours']);
+        $this->assertNull($out['tiers'][0]['free_tier']['egress_gb']['used']);
+    }
+
     private static function gqlError(array ...$errors): Response
     {
         return new Response(200, [], json_encode(['data' => null, 'errors' => $errors]));

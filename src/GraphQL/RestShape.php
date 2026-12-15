@@ -234,18 +234,18 @@ final class RestShape
                         'to' => self::rfc($p['to']),
                         'total_requests' => $p['totalRequests'],
                         'total_bandwidth' => $p['totalBandwidth'],
-                        'cache_hit_rate' => $p['cacheHitRate'],
-                        'error_rate' => $p['errorRate'],
+                        'cache_hit_rate' => self::asFloat($p['cacheHitRate']),
+                        'error_rate' => self::asFloat($p['errorRate']),
                     ];
                 }
                 $delta = null;
                 if (!empty($d['delta'])) {
                     $x = $d['delta'];
                     $delta = [
-                        'total_requests_pct' => $x['totalRequestsPct'],
-                        'total_bandwidth_pct' => $x['totalBandwidthPct'],
-                        'cache_hit_rate_pp' => $x['cacheHitRatePp'],
-                        'error_rate_pp' => $x['errorRatePp'],
+                        'total_requests_pct' => self::asFloat($x['totalRequestsPct']),
+                        'total_bandwidth_pct' => self::asFloat($x['totalBandwidthPct']),
+                        'cache_hit_rate_pp' => self::asFloat($x['cacheHitRatePp']),
+                        'error_rate_pp' => self::asFloat($x['errorRatePp']),
                     ];
                 }
                 return $head + [
@@ -253,15 +253,15 @@ final class RestShape
                     'to' => self::rfc($d['to']),
                     'total_requests' => $d['totalRequests'],
                     'total_bandwidth' => $d['totalBandwidth'],
-                    'cache_hit_rate' => $d['cacheHitRate'],
-                    'error_rate' => $d['errorRate'],
+                    'cache_hit_rate' => self::asFloat($d['cacheHitRate']),
+                    'error_rate' => self::asFloat($d['errorRate']),
                     'cache_hits' => $d['cacheHits'],
                     'cache_misses' => $d['cacheMisses'],
                     'cache_hit_bytes' => $d['cacheHitBytes'],
                     'cache_miss_bytes' => $d['cacheMissBytes'],
-                    'cache_byte_hit_rate' => $d['cacheByteHitRate'],
-                    'error_4xx_rate' => $d['error4xxRate'],
-                    'error_5xx_rate' => $d['error5xxRate'],
+                    'cache_byte_hit_rate' => self::asFloat($d['cacheByteHitRate']),
+                    'error_4xx_rate' => self::asFloat($d['error4xxRate']),
+                    'error_5xx_rate' => self::asFloat($d['error5xxRate']),
                     'previous' => $previous,
                     'delta' => $delta,
                 ];
@@ -273,7 +273,7 @@ final class RestShape
                     $out['group_by'] = 'time';
                 }
                 return $out + ['data' => self::map($rows, function ($r) {
-                    return ['timestamp' => self::ts($r['ts']), 'value' => $r['value']];
+                    return ['timestamp' => self::ts($r['ts']), 'value' => self::asFloat($r['value'])];
                 })];
 
             case 'bandwidth-region':
@@ -368,7 +368,7 @@ final class RestShape
                         'requests' => $r['requests'],
                         'bandwidth' => $r['bandwidth'],
                         'total_requests' => $r['totalRequests'],
-                        'hit_rate' => $r['hitRate'],
+                        'hit_rate' => self::asFloat($r['hitRate']),
                     ];
                 })];
 
@@ -379,7 +379,7 @@ final class RestShape
 
             case 'pops':
                 return $head + ['data' => self::map($rows, function ($r) {
-                    return ['pop' => $r['pop'], 'requests' => $r['requests'], 'bandwidth' => $r['bandwidth'], 'cache_hit_pct' => $r['cacheHitPct']];
+                    return ['pop' => $r['pop'], 'requests' => $r['requests'], 'bandwidth' => $r['bandwidth'], 'cache_hit_pct' => self::asFloat($r['cacheHitPct'])];
                 })];
 
             case 'file-extensions':
@@ -903,8 +903,8 @@ final class RestShape
 
         $usage = function (array $r): array {
             return [
-                'storage_gib_hours' => $r['storageGibHours'],
-                'storage_gib_month' => $r['storageGibMonth'],
+                'storage_gib_hours' => self::asFloat($r['storageGibHours']),
+                'storage_gib_month' => self::asFloat($r['storageGibMonth']),
                 'egress_bytes' => $r['egressBytes'],
                 'cdn_bytes' => $r['cdnBytes'],
                 'class_a_requests' => $r['classARequests'],
@@ -914,7 +914,7 @@ final class RestShape
             ];
         };
         $free = function (array $i): array {
-            return ['included' => $i['included'], 'used' => $i['used']];
+            return ['included' => self::asFloat($i['included']), 'used' => self::asFloat($i['used'])];
         };
 
         return [
@@ -922,8 +922,8 @@ final class RestShape
             'since' => gmdate('Y-m-d\TH:i:s', (int) $u['since']),
             'until' => gmdate('Y-m-d\TH:i:s', (int) $u['until']),
             'metrics_available' => $u['metricsAvailable'],
-            'total_cost' => $u['totalCost'],
-            'projected_cost' => $u['projectedCost'],
+            'total_cost' => self::asFloat($u['totalCost']),
+            'projected_cost' => self::asFloat($u['projectedCost']),
             'tiers' => self::map($u['tiers'] ?? [], function ($t) use ($usage, $free) {
                 return ['tier' => [
                     'uuid' => $t['tier']['uuid'],
@@ -931,8 +931,8 @@ final class RestShape
                     'name' => $t['tier']['name'],
                     'media' => $t['tier']['media'],
                 ]] + $usage($t) + [
-                    'cost' => $t['cost'],
-                    'projected_cost' => $t['projectedCost'],
+                    'cost' => self::asFloat($t['cost']),
+                    'projected_cost' => self::asFloat($t['projectedCost']),
                     'free_tier' => [
                         'storage_gb_month' => $free($t['freeTier']['storageGbMonth']),
                         'egress_gb' => $free($t['freeTier']['egressGb']),
@@ -951,7 +951,7 @@ final class RestShape
                     'status' => $b['status'],
                     'project_id' => $b['projectId'] !== null ? (int) $b['projectId'] : null,
                     'tier_uuid' => $b['tierUuid'],
-                ] + $usage($b) + ['cost' => $b['cost'], 'tags' => $tags];
+                ] + $usage($b) + ['cost' => self::asFloat($b['cost']), 'tags' => $tags];
             }),
             'available_months' => $u['availableMonths'],
         ];
@@ -1153,7 +1153,7 @@ final class RestShape
     private static function points(array $points): array
     {
         return array_map(function ($p) {
-            return [$p['ts'], $p['value']];
+            return [$p['ts'], self::asFloat($p['value'])];
         }, $points);
     }
 
@@ -1176,6 +1176,18 @@ final class RestShape
     private static function map(array $rows, callable $fn): array
     {
         return array_values(array_map($fn, $rows));
+    }
+
+    /**
+     * A GraphQL Float that REST gave as a float. The server writes a whole value as a JSON integer
+     * (28, 0), which PHP reads as an int; REST gave 28.0 and 0.0 (float() and the float fields of
+     * its response models). null stays null.
+     *
+     * @param int|float|null $value
+     */
+    private static function asFloat($value): ?float
+    {
+        return $value === null ? null : (float) $value;
     }
 
     /**
