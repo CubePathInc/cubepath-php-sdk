@@ -647,14 +647,18 @@ final class RestShape
             $args[] = 'filter: $filter';
             $variables['filter'] = $filter;
         }
-        // displayLabel is the label REST gave (by rule the name of the rule or of the protection of
-        // the platform, by reason the sentence of the reason, label otherwise), resolved by the
-        // server: every ranking is this one request. By rule the query also selects resolvedRule,
-        // as the contract query does (fixture cdn-security-analytics-rule); the output keeps only
-        // the label, as REST did.
-        $isRule = strtolower($by) === 'rule';
+        // By rule and by reason the label REST gave is displayLabel (the name of the rule or of the
+        // protection of the platform, the sentence of the reason), resolved by the server: every
+        // ranking is this one request. By rule the query also selects resolvedRule, as the contract
+        // query does (fixture cdn-security-analytics-rule); the output keeps only the label, as
+        // REST did. For the other seven dimensions displayLabel is label, so the query asks for
+        // label alone and does not need a server that has displayLabel.
+        $dimension = strtolower($by);
+        $isRule = $dimension === 'rule';
+        $named = $isRule || $dimension === 'reason';
         $query = 'query ' . ($isRule ? 'CdnSecurityAnalyticsByRule' : 'CdnSecurityAnalytics') . '(' . implode(', ', $declared) . ') { '
-            . 'cdnSecurityTop(' . implode(', ', $args) . ') { key label displayLabel '
+            . 'cdnSecurityTop(' . implode(', ', $args) . ') { key label '
+            . ($named ? 'displayLabel ' : '')
             . ($isRule ? 'resolvedRule { kind uuid name type } ' : '')
             . 'events blocked challenged monitored rateLimited } }';
         $data = $client->graphql($query, $variables);
@@ -663,10 +667,10 @@ final class RestShape
             'zone_uuid' => $zoneUUID,
             'period_minutes' => $minutes,
             'by' => $by,
-            'data' => self::map($data['cdnSecurityTop'] ?? [], function ($r) {
+            'data' => self::map($data['cdnSecurityTop'] ?? [], function ($r) use ($named) {
                 return [
                     'key' => $r['key'],
-                    'label' => $r['displayLabel'],
+                    'label' => $named ? $r['displayLabel'] : $r['label'],
                     'events' => $r['events'],
                     'blocked' => $r['blocked'],
                     'challenged' => $r['challenged'],

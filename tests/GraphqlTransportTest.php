@@ -666,14 +666,42 @@ class GraphqlTransportTest extends TestCase
         $this->assertSame('RULE', $body['variables']['by']);
     }
 
-    public function testSecurityRankingByAsnKeepsTheOrganization(): void
+    public function otherDimensions(): array
     {
-        $top = json_encode(['data' => ['cdnSecurityTop' => [self::topRow('64496', 'Example Networks', 'Example Networks')]]]);
-        $client = $this->client([new Response(200, [], $top)]);
-        $out = $client->cdn()->securityAnalytics('z1', 'asn');
-        $this->assertSame('Example Networks', $out['data'][0]['label']);
+        return [
+            'ip' => ['ip', '192.0.2.10', '192.0.2.10'],
+            'asn keeps the organization' => ['asn', '64496', 'Example Networks'],
+            'country' => ['country', 'ES', 'ES'],
+            'path' => ['path', '/wp-login.php', '/wp-login.php'],
+            'user_agent' => ['user_agent', 'curl/8.14.1', 'curl/8.14.1'],
+            'pop' => ['pop', 'BCN01', 'BCN01'],
+            'ja4' => ['ja4', 't13d1516h2_8daaf6152771_02713d6af862', 't13d1516h2_8daaf6152771_02713d6af862'],
+        ];
+    }
+
+    /**
+     * For the seven dimensions that are not rule or reason displayLabel is label: the query asks
+     * for label alone, so it is the query a server without displayLabel answers (this answer has
+     * no displayLabel, as that server gives it).
+     *
+     * @dataProvider otherDimensions
+     */
+    public function testSecurityRankingByAnotherDimensionAsksForTheLabelAlone(string $by, string $key, string $label): void
+    {
+        $row = ['key' => $key, 'label' => $label, 'events' => 3, 'blocked' => 2, 'challenged' => 1, 'monitored' => 0, 'rateLimited' => 0];
+        $client = $this->client([new Response(200, [], json_encode(['data' => ['cdnSecurityTop' => [$row]]]))]);
+        $out = $client->cdn()->securityAnalytics('z1', $by);
+        $this->assertSame(
+            [['key' => $key, 'label' => $label, 'events' => 3, 'blocked' => 2, 'challenged' => 1, 'monitored' => 0, 'rate_limited' => 0]],
+            $out['data']
+        );
+
         $body = $this->onlyGraphqlRequest();
+        $this->assertStringStartsWith('query CdnSecurityAnalytics(', $body['query']);
+        $this->assertStringContainsString('{ key label events blocked challenged monitored rateLimited }', $body['query']);
+        $this->assertStringNotContainsString('displayLabel', $body['query']);
         $this->assertStringNotContainsString('resolvedRule', $body['query']);
+        $this->assertSame(strtoupper($by), $body['variables']['by']);
     }
 
     private static function gqlError(array ...$errors): Response

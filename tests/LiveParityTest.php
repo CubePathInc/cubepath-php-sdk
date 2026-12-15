@@ -15,6 +15,11 @@ use PHPUnit\Framework\TestCase;
  * the same call, the SDK must give the REST answer back, the same values with the same types and
  * in the same order, minus what GraphQL does not return (domain, from, to, and for the security
  * ranking retention_days and visitor_data_visible).
+ *
+ * The GraphQL answers of the security rankings were not captured (the server had no displayLabel
+ * yet): they are written from the contract, displayLabel being the label REST gave. Those cases
+ * check the SDK's side only, not that the server's displayLabel is the REST label (see the README
+ * of the fixtures).
  */
 class LiveParityTest extends TestCase
 {

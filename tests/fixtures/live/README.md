@@ -28,3 +28,7 @@ Neither are the GraphQL answers of the security rankings: the smoke ran before t
 rows of the same call as that contract answers them: `key`, the counters, `label` the key (as the
 server gave it), `displayLabel` the label REST gave, and by rule `resolvedRule` the rule of the key
 (`system` with the name of the protection, `system` without a name for `allow_methods`).
+So only the REST side of these two is live: they check that the SDK takes the label from
+`displayLabel` and keeps the rest of the row as REST had it, not that the server's
+`displayLabel` is the label REST gives. That is tested in cubepath-graphql and by the live
+smoke against the deployed API.
