@@ -88,6 +88,32 @@ class FirewallService
     }
 
     /**
+     * Copy a firewall group, with its rules and enabled flag, into a project of the same
+     * organization. The copy is not assigned to any server: a VPS or Bare Metal server only uses
+     * groups of its own project, so cloning is how a group is reused in another project.
+     *
+     * @param int   $groupId
+     * @param array $params {
+     *     @type int    $project_id Destination project (optional; default: the project of the
+     *                              source group)
+     *     @type string $name       Name of the copy (optional; default: the source name when the
+     *                              copy goes to another project and the name is free there,
+     *                              otherwise "<name> (copy)")
+     * }
+     * @return array The new group
+     */
+    public function clone(int $groupId, array $params = []): array
+    {
+        // Both keys go every time, null when not given, which the API reads as left out: an empty
+        // PHP array would be sent as [] instead of a JSON object.
+        $body = [
+            'project_id' => isset($params['project_id']) ? (int) $params['project_id'] : null,
+            'name' => $params['name'] ?? null,
+        ];
+        return $this->client->post("/firewall/groups/{$groupId}/clone", $body);
+    }
+
+    /**
      * Replace the firewall groups of a VPS (at most 10, in priority order). An empty array
      * removes them all. The new rules are applied in the background.
      *

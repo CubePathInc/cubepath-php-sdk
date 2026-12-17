@@ -77,6 +77,22 @@ class StaleEndpointsTest extends TestCase
         }
     }
 
+    public function testFirewallCloneAlwaysSendsAnObject(): void
+    {
+        $c = $this->client([
+            new Response(201, [], '{"id":6,"project_id":14,"name":"web"}'),
+            new Response(201, [], '{"id":7,"project_id":12,"name":"web (copy)"}'),
+        ]);
+        $g = $c->firewall()->clone(5, ['project_id' => '14', 'name' => 'web']);
+        $this->assertEquals('POST', $this->req(0)->getMethod());
+        $this->assertEquals('/firewall/groups/5/clone', $this->req(0)->getUri()->getPath());
+        $this->assertSame(['project_id' => 14, 'name' => 'web'], $this->body(0));
+        $this->assertEquals(6, $g['id']);
+        // Without params both keys go as null, which the API reads as left out: still a JSON object.
+        $c->firewall()->clone(5);
+        $this->assertSame('{"project_id":null,"name":null}', (string) $this->req(1)->getBody());
+    }
+
     public function testLoadBalancerAndProjectGetUseLists(): void
     {
         $c = $this->client([

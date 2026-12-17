@@ -379,6 +379,11 @@ $group = $client->firewall()->create([
     ],
 ]);
 
+// Copy it, with its rules, into another project of the organization. Both keys are optional:
+// without project_id the copy stays in the same project, without name it keeps the source name
+// in another project when it is free there and otherwise gets " (copy)" added.
+$staging = $client->firewall()->clone($group['id'], ['project_id' => $stagingProjectId]);
+
 // Replace the groups of a VPS (at most 10, in priority order; [] removes them all)
 $client->firewall()->assignToVPS($vpsId, [$group['id']]);
 ```
