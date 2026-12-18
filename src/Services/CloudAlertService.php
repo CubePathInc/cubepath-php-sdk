@@ -243,7 +243,7 @@ class CloudAlertService
      * List the channel types and the settings of each one.
      *
      * @return array {version, types: [{id, label, group, fields, supports_resolve, supports_events,
-     *               needs_plan, test: {steps, may_notify_oncall}}]}. A field has name, secret, required,
+     *               test: {steps, may_notify_oncall}}]}. A field has name, secret, required,
      *               kind, enum, default, min_len, max_len, pattern, help and generated.
      */
     public function listNotificatorTypes(): array
@@ -256,7 +256,8 @@ class CloudAlertService
      * previous one keeps working for 24 hours.
      *
      * @param string $notificatorId
-     * @return array {id, type, config (secrets masked), signing_secret}
+     * @return array The channel as in createNotificator() (id, name, type, config with secrets masked, enabled,
+     *               health, warnings) plus signing_secret
      */
     public function rotateNotificatorSecret(string $notificatorId): array
     {
