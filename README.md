@@ -1050,7 +1050,7 @@ $stats = $ddos->getTrafficStats([
 
 ### Cloud Alerts
 
-Notify a Slack, Discord or email channel when a signal of a resource (a VPS, baremetal server,
+Notify a channel (email, Slack, Discord, PagerDuty, Squadcast, Better Stack, Teams, Telegram or a signed webhook) when a signal of a resource (a VPS, baremetal server,
 Kubernetes cluster, load balancer, NAT gateway, CDN zone, Object Storage bucket...) crosses a
 threshold, or when the resource gets into a bad state. `catalog()` lists what can be watched.
 
@@ -1059,7 +1059,7 @@ $alerts = $client->cloudAlerts();
 
 $channel = $alerts->createNotificator([
     'name' => 'ops',
-    'type' => 'slack', // slack, discord or email
+    'type' => 'slack', // email, slack, discord, pagerduty, squadcast, betterstack, signed_webhook, teams or telegram
     'config' => ['webhook_url' => 'https://hooks.slack.com/services/...'],
 ]);
 
@@ -1117,6 +1117,13 @@ $alerts->update($alert['id'], ['status' => 'disabled']);
 $events = $alerts->history($alert['id']);
 
 $alerts->delete($alert['id']);
+// Settings of the other types go in config (the API stores the secret ones encrypted and returns
+// them masked): pagerduty routing_key and region, squadcast, betterstack, teams and signed_webhook
+// webhook_url, telegram bot_token and chat_id.
+$types = $alerts->listNotificatorTypes(); // the types and the settings of each one
+// New signing secret of a signed_webhook channel (the old one works for 24 hours):
+$rotation = $alerts->rotateNotificatorSecret($channel['id']);
+
 $alerts->deleteNotificator($channel['id']);
 ```
 

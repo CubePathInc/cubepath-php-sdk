@@ -163,7 +163,8 @@ class CloudAlertService
     /**
      * List notification channels.
      *
-     * @return array List of channels (id, name, type, config, enabled, ...)
+     * @return array List of channels (id, name, type, config, enabled, ...). The secret settings in
+     *               config (webhook URLs, routing keys, bot tokens) are masked.
      */
     public function listNotificators(): array
     {
@@ -186,11 +187,23 @@ class CloudAlertService
      *
      * @param array $params {
      *     @type string $name    (required)
-     *     @type string $type    "slack", "discord" or "email" (required)
-     *     @type array  $config  Slack and Discord need an HTTPS webhook_url; email needs nothing
+     *     @type string $type    "email", "slack", "discord", "pagerduty", "squadcast", "betterstack",
+     *                           "signed_webhook", "teams" or "telegram" (required); the API may add more,
+     *                           see listNotificatorTypes()
+     *     @type array  $config  One flat array of text settings; the API stores the secret ones encrypted.
+     *                           slack, discord, squadcast, betterstack, teams: webhook_url.
+     *                           pagerduty: routing_key (32 characters) and region ("us" or "eu").
+     *                           signed_webhook: webhook_url and optionally auth_token; the signing secret
+     *                           is created by the API and returned once in the signing_secret key of the
+     *                           response.
+     *                           telegram: bot_token and chat_id.
+     *                           pagerduty, squadcast, betterstack and signed_webhook also take severity
+     *                           ("auto", "critical", "error", "warning", "info"); all but email, slack and
+     *                           discord take lang ("en" or "es"). Email needs nothing.
      *     @type bool   $enabled (optional, default true)
      * }
-     * @return array The created channel
+     * @return array The created channel (id, name, type, config with the secrets masked, enabled,
+     *               signing_secret on a new signed_webhook, warnings)
      */
     public function createNotificator(array $params): array
     {
@@ -203,7 +216,8 @@ class CloudAlertService
      * @param string $notificatorId
      * @param array  $params {
      *     @type string $name    (optional)
-     *     @type array  $config  (optional)
+     *     @type array  $config  (optional) Only what you send changes: a secret you leave out, or send
+     *                           masked, keeps its value
      *     @type bool   $enabled (optional)
      * }
      * @return array The updated channel
@@ -214,7 +228,8 @@ class CloudAlertService
     }
 
     /**
-     * Delete a notification channel.
+     * Delete a notification channel. Fails while an alert still uses it, or while a channel of an
+     * on-call tool has an open incident.
      *
      * @param string $notificatorId
      * @return array Empty
@@ -222,5 +237,29 @@ class CloudAlertService
     public function deleteNotificator(string $notificatorId): array
     {
         return $this->client->delete("/triggers/notificators/{$notificatorId}");
+    }
+
+    /**
+     * List the channel types and the settings of each one.
+     *
+     * @return array {version, types: [{id, label, group, fields, supports_resolve, supports_events,
+     *               needs_plan, test: {steps, may_notify_oncall}}]}. A field has name, secret, required,
+     *               kind, enum, default, min_len, max_len, pattern, help and generated.
+     */
+    public function listNotificatorTypes(): array
+    {
+        return $this->client->get('/triggers/notificators/types');
+    }
+
+    /**
+     * Create a new signing secret for a signed_webhook channel. The new secret is returned once; the
+     * previous one keeps working for 24 hours.
+     *
+     * @param string $notificatorId
+     * @return array {id, type, config (secrets masked), signing_secret}
+     */
+    public function rotateNotificatorSecret(string $notificatorId): array
+    {
+        return $this->client->post("/triggers/notificators/{$notificatorId}/rotate-secret");
     }
 }

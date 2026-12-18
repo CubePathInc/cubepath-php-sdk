@@ -158,6 +158,34 @@ class CloudAlertAndTranscoderServiceTest extends TestCase
         $this->assertEquals('/triggers/notificators/n1', $this->lastRequest()->getUri()->getPath());
     }
 
+    public function testNotificatorChannelTypes(): void
+    {
+        $client = $this->createClient([
+            new Response(201, [], '{"id":"n2","type":"pagerduty","config":{"routing_key":"****cdef"}}'),
+            new Response(200, [], '{"version":1,"types":[{"id":"pagerduty","supports_resolve":true}]}'),
+            new Response(200, [], '{"id":"n1","type":"signed_webhook","config":{},"signing_secret":"whsec_new"}'),
+        ]);
+        $a = $client->cloudAlerts();
+
+        $a->createNotificator([
+            'name' => 'oncall',
+            'type' => 'pagerduty',
+            'config' => ['routing_key' => str_repeat('k', 32), 'region' => 'eu'],
+        ]);
+        $this->assertEquals('pagerduty', $this->lastBody()['type']);
+        $this->assertEquals('eu', $this->lastBody()['config']['region']);
+
+        $types = $a->listNotificatorTypes();
+        $this->assertEquals('GET', $this->lastRequest()->getMethod());
+        $this->assertEquals('/triggers/notificators/types', $this->lastRequest()->getUri()->getPath());
+        $this->assertEquals('pagerduty', $types['types'][0]['id']);
+
+        $rotation = $a->rotateNotificatorSecret('n1');
+        $this->assertEquals('POST', $this->lastRequest()->getMethod());
+        $this->assertEquals('/triggers/notificators/n1/rotate-secret', $this->lastRequest()->getUri()->getPath());
+        $this->assertEquals('whsec_new', $rotation['signing_secret']);
+    }
+
     public function testTranscoderJobs(): void
     {
         $client = $this->createClient([
