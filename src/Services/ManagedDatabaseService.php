@@ -63,7 +63,9 @@ class ManagedDatabaseService
      * List the organization's managed databases.
      *
      * @return array List of instances (uuid, project_id, name, label, engine, version, status,
-     *               endpoint_host, endpoint_port, replicas, protected, allowed_cidrs)
+     *               endpoint_host, endpoint_port, replicas, protected, allowed_cidrs (typed),
+     *               allowed_cidr_lists (list UUIDs), allowed_cidrs_effective (what the firewall
+     *               applies; null means any address))
      */
     public function list(): array
     {
@@ -106,7 +108,10 @@ class ManagedDatabaseService
      *                              1-30, or 1-25 for ClickHouse and Kafka} (optional; backups are always on)
      *     @type array  $allowed_cidrs Networks that can connect: IPv4 or IPv6 CIDRs, at most 32;
      *                              private, loopback, link-local and carrier-grade NAT ranges are
-     *                              refused (optional; omit it to leave the database open)
+     *                              refused (optional; omit it, and the lists, to leave the database open)
+     *     @type array|null $allowed_cidr_lists UUIDs of your own Managed Lists of kind ip, at most 10;
+     *                              their items are allowed as well, and typed networks plus items are
+     *                              at most 32 (optional)
      * }
      * @return array Contains detail, uuid, name, engine, version, status
      */
@@ -123,9 +128,12 @@ class ManagedDatabaseService
      *     @type string $name   New name (optional)
      *     @type string $label  New label (optional)
      *     @type array  $backup {hour_utc, retention_days} (optional; backups cannot be turned off)
-     *     @type array|null $allowed_cidrs Replaces the networks that can connect; it must not be
-     *                          empty. Pass null explicitly to open the database to any address again
-     *                          (optional)
+     *     @type array|null $allowed_cidrs Replaces the typed networks that can connect; it must not
+     *                          be empty unless lists are given. Pass null explicitly to clear the typed
+     *                          part (optional; left out keeps it)
+     *     @type array|null $allowed_cidr_lists Replaces the Managed Lists (UUIDs, at most 10). null or
+     *                          [] clears them (optional; left out keeps them). The database opens to
+     *                          any address again only when no typed network and no list is left
      * }
      * @return array Contains detail
      */

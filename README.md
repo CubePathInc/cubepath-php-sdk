@@ -993,6 +993,10 @@ $md->scale($db['uuid'], ['replicas' => 1, 'confirm_data_redundancy_loss' => true
 
 // Allowed networks (null opens the database to any address), on-demand backup and restore
 $md->update($db['uuid'], ['allowed_cidrs' => ['203.0.113.0/24']]);
+// ... and/or your own Managed Lists of kind ip (at most 10); the firewall applies the union
+$md->update($db['uuid'], ['allowed_cidr_lists' => ['<list uuid>']]);
+$fw = $md->get($db['uuid']);
+// $fw['allowed_cidrs'] (typed), $fw['allowed_cidr_lists'] (list UUIDs), $fw['allowed_cidrs_effective'] (applied)
 $md->backup($db['uuid']);
 $copy = $md->restore($db['uuid'], ['name' => 'orders-copy', 'restore_topics' => ['orders']]);
 // Once the restore has finished, the new instance carries the gaps of the backup and the final retention of each topic

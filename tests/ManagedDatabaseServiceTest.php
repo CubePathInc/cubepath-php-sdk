@@ -190,6 +190,7 @@ class ManagedDatabaseServiceTest extends TestCase
             new Response(201, [], '{"uuid":"m2","status":"provisioning"}'),
             new Response(200, [], '{"detail":"ok","uuid":"m1","replicas":1}'),
             new Response(200, [], '{"detail":"ok"}'),
+            new Response(200, [], '{"detail":"ok"}'),
             new Response(201, [], '{"uuid":"m3","status":"provisioning"}'),
         ]);
         $md = $client->managedDatabases();
@@ -213,6 +214,8 @@ class ManagedDatabaseServiceTest extends TestCase
 
         $md->update('m1', ['allowed_cidrs' => null]);
         $this->assertEquals('{"allowed_cidrs":null}', (string) $this->lastRequest()->getBody());
+        $md->update('m1', ['allowed_cidr_lists' => ['l1']]);
+        $this->assertEquals('{"allowed_cidr_lists":["l1"]}', (string) $this->lastRequest()->getBody());
 
         $md->create(['project_id' => 1, 'name' => 'events', 'engine' => 'kafka', 'version' => '4.0', 'plan_uuid' => 'p1', 'replicas' => 1, 'backup' => ['retention_days' => 7], 'allowed_cidrs' => ['203.0.113.0/24']]);
         $this->assertEquals(['203.0.113.0/24'], $this->lastBody()['allowed_cidrs']);
