@@ -187,17 +187,17 @@ class CloudAlertService
      *
      * @param array $params {
      *     @type string $name    (required)
-     *     @type string $type    "email", "slack", "discord", "pagerduty", "squadcast", "betterstack",
+     *     @type string $type    "email", "slack", "discord", "pagerduty", "squadcast",
      *                           "signed_webhook", "teams" or "telegram" (required); the API may add more,
      *                           see listNotificatorTypes()
      *     @type array  $config  One flat array of text settings; the API stores the secret ones encrypted.
-     *                           slack, discord, squadcast, betterstack, teams: webhook_url.
+     *                           slack, discord, squadcast, teams: webhook_url.
      *                           pagerduty: routing_key (32 characters) and region ("us" or "eu").
      *                           signed_webhook: webhook_url and optionally auth_token; the signing secret
      *                           is created by the API and returned once in the signing_secret key of the
      *                           response.
      *                           telegram: bot_token and chat_id.
-     *                           pagerduty, squadcast, betterstack and signed_webhook also take severity
+     *                           pagerduty, squadcast and signed_webhook also take severity
      *                           ("auto", "critical", "error", "warning", "info"); all but email, slack and
      *                           discord take lang ("en" or "es"). Email needs nothing.
      *     @type bool   $enabled (optional, default true)
