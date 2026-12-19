@@ -106,12 +106,12 @@ class ManagedDatabaseService
      *     @type string $topology   Cluster topology (optional, engine default)
      *     @type array  $backup     {hour_utc 0-23 (chosen for you when omitted), retention_days
      *                              1-30, or 1-25 for ClickHouse and Kafka} (optional; backups are always on)
-     *     @type array  $allowed_cidrs Networks that can connect: IPv4 or IPv6 CIDRs, at most 32;
+     *     @type array  $allowed_cidrs Networks that can connect: IPv4 or IPv6 CIDRs, at most 256;
      *                              private, loopback, link-local and carrier-grade NAT ranges are
      *                              refused (optional; omit it, and the lists, to leave the database open)
      *     @type array|null $allowed_cidr_lists UUIDs of your own Managed Lists of kind ip, at most 10;
      *                              their items are allowed as well, and typed networks plus items are
-     *                              at most 32 (optional)
+     *                              at most 256 (optional)
      * }
      * @return array Contains detail, uuid, name, engine, version, status
      */
