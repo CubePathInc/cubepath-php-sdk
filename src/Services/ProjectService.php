@@ -40,7 +40,7 @@ class ProjectService
                 return $entry;
             }
         }
-        throw new APIError(404, "Project {$projectId} not found");
+        throw $this->client->notFound("Project {$projectId}");
     }
 
     /**

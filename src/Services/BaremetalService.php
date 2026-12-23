@@ -85,7 +85,7 @@ class BaremetalService
      *
      * @param string $baremetalId Server uuid
      * @return array
-     * @throws \RuntimeException if not found
+     * @throws \Cubepath\APIError 404 if not found (with a token limited to projects, also when it is outside them)
      */
     public function get(string $baremetalId): array
     {
@@ -100,7 +100,7 @@ class BaremetalService
                 }
             }
         }
-        throw new \RuntimeException("Baremetal server {$ref} not found");
+        throw $this->client->notFound("Baremetal server {$ref}");
     }
 
     /**

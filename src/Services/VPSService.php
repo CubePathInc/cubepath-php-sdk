@@ -60,8 +60,8 @@ class VPSService
      * Iterates through all projects to find the VPS (same as Go SDK).
      *
      * @param int $vpsId
-     * @return array|null VPS details or null if not found
-     * @throws \RuntimeException if VPS not found
+     * @return array VPS details
+     * @throws \Cubepath\APIError 404 if the VPS is not found (with a token limited to projects, also when it is outside them)
      */
     public function get(int $vpsId): array
     {
@@ -75,7 +75,7 @@ class VPSService
                 }
             }
         }
-        throw new \RuntimeException("VPS {$vpsId} not found");
+        throw $this->client->notFound("VPS {$vpsId}");
     }
 
     /**

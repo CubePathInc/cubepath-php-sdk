@@ -25,10 +25,11 @@ use Cubepath\Services\DDoSMitigationService;
 use Cubepath\Services\CloudAlertService;
 use Cubepath\Services\TranscoderService;
 use Cubepath\Services\SpotService;
+use Cubepath\Services\AccountService;
 
 class CubepathClient
 {
-    const VERSION = '0.21.0';
+    const VERSION = '0.22.0';
     const DEFAULT_BASE_URL = 'https://api.cubepath.com';
     const DEFAULT_AI_GATEWAY_BASE_URL = 'https://ai-gateway.cubepath.com';
     const DEFAULT_TIMEOUT = 30;
@@ -36,6 +37,9 @@ class CubepathClient
     const DEFAULT_RETRY_WAIT_MIN = 1.0;
     const DEFAULT_RETRY_WAIT_MAX = 30.0;
     const DEFAULT_RATE_LIMIT_PER_SEC = 10;
+
+    /** Set by the API on every answer to a token limited to projects (any status). */
+    const LIMITED_HEADER = 'X-CubePath-Limited';
 
     /** HTTP status each GraphQL extensions.code is reported as. */
     const STATUS_BY_GRAPHQL_CODE = [
@@ -66,7 +70,9 @@ class CubepathClient
     private int $rateLimitPerSec;
     private float $lastRequestTime = 0;
     private float $rateLimitInterval;
+    private bool $limited = false;
 
+    private ?AccountService $account = null;
     private ?VPSService $vps = null;
     private ?DNSService $dns = null;
     private ?SSHKeyService $sshKeys = null;
@@ -124,6 +130,39 @@ class CubepathClient
     public function getAIGatewayBaseUrl(): string
     {
         return $this->aiGatewayBaseUrl;
+    }
+
+    /**
+     * True once an answer carried `X-CubePath-Limited`: the token is limited to projects. The API sends the header
+     * on every answer to such a token (2xx, 4xx and 5xx). It is false before the first answer, and once true it stays
+     * true for the life of the client. With a limited token a 404 also means "outside the projects of the token", and
+     * a call that creates a resource needs an explicit project id (without one the API answers 400
+     * `project.id_required`).
+     */
+    public function isLimited(): bool
+    {
+        return $this->limited;
+    }
+
+    /**
+     * The 404 of a lookup the SDK does by listing `/projects/` (the API has no route for it).
+     *
+     * @param string $what What was looked up, for example "VPS 12"
+     */
+    public function notFound(string $what): APIError
+    {
+        $detail = "{$what} not found";
+        if ($this->limited) {
+            $detail .= ' (or it is outside the projects this API token is limited to)';
+        }
+        return new APIError(404, $detail);
+    }
+
+    private function noteLimited(\Psr\Http\Message\ResponseInterface $response): void
+    {
+        if ($response->getHeaderLine(self::LIMITED_HEADER) !== '') {
+            $this->limited = true;
+        }
     }
 
     // --- HTTP Methods ---
@@ -332,6 +371,7 @@ class CubepathClient
 
             try {
                 $response = $this->httpClient->request($method, $url, $options);
+                $this->noteLimited($response);
                 $statusCode = $response->getStatusCode();
                 $body = (string) $response->getBody();
 
@@ -381,6 +421,7 @@ class CubepathClient
 
             try {
                 $response = $this->httpClient->request($method, $url, $options);
+                $this->noteLimited($response);
                 $statusCode = $response->getStatusCode();
                 $body = (string) $response->getBody();
 
@@ -447,6 +488,14 @@ class CubepathClient
     }
 
     // --- Services ---
+
+    public function account(): AccountService
+    {
+        if ($this->account === null) {
+            $this->account = new AccountService($this);
+        }
+        return $this->account;
+    }
 
     public function vps(): VPSService
     {

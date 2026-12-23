@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.22.0 (2026-12-23)
+
+Support for API tokens limited to projects. No existing method changes its signature.
+
+- `vps()->get()` and `baremetal()->get()` throw an `APIError` with status 404 (so `isNotFound()` works) instead of a plain `RuntimeException`. `APIError` now extends `RuntimeException`, so a `catch (\RuntimeException)` around them still works. The message keeps the text and ends in "not found"; with a limited token it says the resource may be outside the projects of the token. `projects()->get()` says the same.
+- `isLimited()` is true once an answer carried the `X-CubePath-Limited` header, which the API sends on every answer to a token limited to projects. It never goes back to false.
+- `account()->me()` (`GET /account/me`, scope `account:read`) returns the account with `project_access`: mode, the projects the token reaches and whether the token is limited.
+- `isForbidden()` of `APIError` (already there) is documented for the 403 of the routes of the organization.
+- README: a "not found" can also mean "outside the projects of the token", and a create call without a project id gets `project.id_required`.
+
 ## 0.21.0 (2026-12-19)
 
 - Notification channel types PagerDuty, Squadcast, signed webhook, Teams and Telegram: `createNotificator()` documents the `config` of each type.

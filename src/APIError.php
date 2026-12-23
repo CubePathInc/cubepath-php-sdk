@@ -2,9 +2,13 @@
 
 namespace Cubepath;
 
-use Exception;
+use RuntimeException;
 
-class APIError extends Exception
+/**
+ * Extends RuntimeException (not Exception directly) because VPSService::get() and BaremetalService::get() used to
+ * throw a RuntimeException for a missing server: code that catches that keeps working.
+ */
+class APIError extends RuntimeException
 {
     private int $statusCode;
     private string $detail;
